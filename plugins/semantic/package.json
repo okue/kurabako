@@ -1,0 +1,9 @@
+{
+  "name": "kura-semantic-runtime",
+  "description": "What kura semantic install puts next to the model. Installed with npm ci, so package-lock.json pins every file.",
+  "private": true,
+  "dependencies": {
+    "@huggingface/tokenizers": "0.3.0",
+    "onnxruntime-node": "1.31.1"
+  }
+}

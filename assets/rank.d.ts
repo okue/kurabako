@@ -18,6 +18,8 @@ export interface RankPage {
   mtime: number;
   type: string;
   tags: string[];
+  /** The line under a report's title, as text. */
+  meta?: string;
   /** Shared by every copy of the page: fields made from them are kept (see fieldsOf in rank.js). */
   sections: RankSection[];
 }
@@ -26,6 +28,10 @@ export type Sort = "relevance" | "date" | "date-asc" | "title";
 
 export interface Query {
   terms: string[];
+  /** The terms as written, for matching by meaning. */
+  text: string;
+  /** The terms that count only as written: phrases and identifiers. */
+  exact: string[];
   not: string[];
   tags: string[];
   notTags: string[];
@@ -43,13 +49,20 @@ export interface Hit<P extends RankPage> {
   section: RankSection;
   score: number;
   snippet: string;
+  /** Listed because the page is close to the query in meaning: it does not have every word. */
+  close?: boolean;
 }
+
+/** How close each section of a page is to a query in meaning: 0 (unrelated) to about 1, NaN where unknown. */
+export type Closeness<P extends RankPage> = (page: P) => ArrayLike<number> | null;
 
 export interface Result<P extends RankPage> {
   hits: Hit<P>[];
   sections: number;
   pages: number;
   capped: boolean;
+  /** Pages listed for their meaning alone, not counted in sections and pages. */
+  close: number;
 }
 
 export const PER_PAGE: number;
@@ -58,7 +71,12 @@ export class QueryError extends Error {}
 export function normalize(s: string): string;
 export function parseQuery(q: string): Query;
 export function isEmpty(q: Query): boolean;
-export function search<P extends RankPage>(pages: P[], q: Query, limit?: number): Result<P>;
+export function search<P extends RankPage>(
+  pages: P[],
+  q: Query,
+  limit?: number,
+  closeness?: Closeness<P> | null,
+): Result<P>;
 export function anchor(section: RankSection): string;
 export function charsBefore(s: string, i: number, n: number): number;
 export function charsAfter(s: string, i: number, n: number): number;

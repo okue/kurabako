@@ -44,6 +44,7 @@ src/
   urls.ts         every URL kura writes into a page (kura serve, or a static build under a base path)
   scan.ts         the file list, titles, dates, links
   sections.ts     pages split into sections at h1 to h3 (kura search, kura show)
+  semantic.ts     the optional semantic plugin (kura semantic): a local model, vectors on disk, closeness to a query
   search.ts       the pages to search (the cache in ~/.cache/kura/search, or memory under kura serve) and output
   render-md.ts    .md notes → HTML
   mdk.ts          .mdk reports → HTML, and the rules they follow
@@ -54,6 +55,7 @@ src/
   skill.ts        kura skill install: the writing guide for Claude Code and Codex
   text.ts         kura's own UI text
   util.ts         escaping, quoting and Unicode classes, as the Python version had them
+plugins/semantic/ package.json and package-lock.json of what kura semantic install gets from npm
 assets/           templates, CSS, JS and the icon; rank.js matches and ranks sections for the CLI, the server and
                   the browser alike (plain JavaScript, typed by rank.d.ts)
 test/             node:test tests
@@ -71,6 +73,16 @@ kura must stay fast with tens of thousands of files (measured: 10k files, warm r
 - Parse YAML with `loadYaml` in `scan.ts`.
 - `kura search` keeps the sections of every page in a cache file per root. Bump `CACHE_VERSION` in `search.ts`
   whenever `pageSections` returns something different, or old caches keep the old sections.
+- The semantic plugin makes one vector per section, by the hash of its text. Change `MODEL.id` in `semantic.ts` whenever
+  the model or the text it gets changes. `CLOSE` in `rank.js` and `MODEL.unrelated`/`same` were tuned together on real
+  queries: measure before changing one.
+
+## Semantic plugin
+
+- It stays optional: without it kura installs nothing more, uses no network and searches as before.
+- Only `kura semantic install` uses the network. Pages and queries never leave the machine.
+- Downloads are pinned: npm packages by `plugins/semantic/package-lock.json`, model files by commit and SHA-256.
+- Tests use a stand-in for the model (`semantic.plugin`) and never download anything.
 
 ## Conventions
 

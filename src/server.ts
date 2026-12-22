@@ -19,6 +19,7 @@ import * as renderMd from "./render-md.ts";
 import { MdkPages } from "./render-mdk.ts";
 import { buildIndex, localLinkTargets } from "./scan.ts";
 import * as find from "./search.ts";
+import * as semantic from "./semantic.ts";
 import * as urls from "./urls.ts";
 import { isDir, isFile, quote, readText, repr, suffix, unquote } from "./util.ts";
 import { VERSION } from "./version.ts";
@@ -123,9 +124,7 @@ export function startServer(settings: Settings, host: string, port: number): Pro
       route(req.url ?? "/", settings.get(), mdkPages, res, head);
     } catch (e) {
       // report any bug as a 500 instead of dropping the connection
-      process.stderr.write(`${(e as Error).stack ?? e}\n`);
-      if (!res.headersSent) send(res, head, 500, `kura hit an error:\n\n${(e as Error).stack ?? e}`, TEXT);
-      else res.destroy();
+      failed(res, head, e);
     }
   });
   server.keepAliveTimeout = 5000;
@@ -146,6 +145,12 @@ export function startServer(settings: Settings, host: string, port: number): Pro
       });
     });
   });
+}
+
+function failed(res: http.ServerResponse, head: boolean, e: unknown): void {
+  process.stderr.write(`${(e as Error).stack ?? e}\n`);
+  if (!res.headersSent) send(res, head, 500, `kura hit an error:\n\n${(e as Error).stack ?? e}`, TEXT);
+  else res.destroy();
 }
 
 /** The host name in a Host header: no port, no brackets around IPv6, lower case. */
@@ -221,8 +226,14 @@ function routeKura(sub: string, query: Map<string, string[]>, cfg: Config, res: 
       return send(res, head, 400, JSON.stringify({ error: (e as Error).message }), JSON_TYPE);
     }
     const limit = Math.min(Math.max(Number(query.get("limit")?.[0]) || 50, 1), 500);
-    const result = find.search(find.isEmpty(q) ? [] : find.serverDocs(cfg), q, limit);
-    return send(res, head, 200, JSON.stringify(find.apiResult(result, q)), JSON_TYPE);
+    const docs = find.isEmpty(q) ? [] : find.serverDocs(cfg);
+    const answer = (near: Awaited<ReturnType<typeof closeness>>) => {
+      send(res, head, 200, JSON.stringify(find.apiResult(find.search(docs, q, limit, near), q)), JSON_TYPE);
+    };
+    closeness(docs, q)
+      .then(answer)
+      .catch((e) => failed(res, head, e));
+    return;
   }
   if (sub === "local") {
     const local = query.get("p")?.[0] ?? "";
@@ -240,6 +251,33 @@ function routeKura(sub: string, query: Map<string, string[]>, cfg: Config, res: 
     return serveFile(res, head, target);
   }
   return notFound(res, head, sub);
+}
+
+/** Sections changed since the last search whose vectors a search waits for (about 30 ms each). */
+const VECTORS_PER_SEARCH = 20;
+let semanticProblem = "";
+
+/** Matching by meaning, if the plugin is installed. A plugin that does not work leaves the search by words. */
+async function closeness(docs: find.Doc[], q: find.Query) {
+  try {
+    // more than a search can wait for: make them in the background, and search by words until they are there
+    return await semantic.closeness(docs, q, VECTORS_PER_SEARCH, () => void semantic.index(docs).catch(report));
+  } catch (e) {
+    report(e);
+    return null;
+  }
+}
+
+function report(e: unknown): void {
+  const message = (e as Error).message ?? String(e);
+  if (message !== semanticProblem) process.stderr.write(`kura: semantic search does not work: ${message}\n`);
+  semanticProblem = message; // once, not at every key press
+}
+
+/** Read every page and make the vectors that are missing, so the first index and search do not wait for it. */
+export async function warmUp(cfg: Config): Promise<void> {
+  await find.warm(cfg);
+  if (semantic.plugin.installed()) await semantic.index(find.serverDocs(cfg)).catch(report);
 }
 
 // ------------------------------------------------------------ responses

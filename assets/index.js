@@ -12,9 +12,17 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const fmt = (key, values = {}) => TEXT[key].replace(/\{(\w+)\}/g, (_, k) => values[k]);
 const files = (n) => fmt(n === 1 ? "files_one" : "files_many", { n });
 const plural = (key, n) => fmt(n === 1 ? `${key}_one` : `${key}_many`, { n });
-const foundText = (r) => fmt(r.results.length < r.sections ? "found_top" : "found", {
-  shown: r.results.length, sections: plural("sections", r.sections), pages: plural("pages", r.pages),
-}) + (r.capped ? ` · ${fmt("per_page", { n: r.perPage ?? 3 })}` : "");
+// The sections with every word, then the pages that are only close in meaning (with the semantic plugin).
+const foundText = (r) => {
+  const shown = r.results.filter((h) => !h.close).length;
+  const parts = [fmt(shown < r.sections ? "found_top" : "found", {
+    shown, sections: plural("sections", r.sections), pages: plural("pages", r.pages),
+  })];
+  if (r.close && !r.sections) parts.pop();
+  if (r.capped) parts.push(fmt("per_page", { n: r.perPage ?? 3 }));
+  if (r.close) parts.push(fmt("found_close", { n: r.close }));
+  return parts.join(" · ");
+};
 const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
 const focusHref = (key) => SITE.base + (key ? enc(key) + "/" : "");
 const size = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
@@ -255,7 +263,8 @@ function renderResults() {
   const link = (cls, href, names) =>
     `<a class="${cls}" href="${esc(href)}">${names.map((x) => hl(x)).join('<span class="sep">›</span>')}</a>`;
   const kind = (h) => `<span class="kind kind-${esc(h.kind)}">${esc(h.kind)}</span>`;
-  const meta = (h) => `<div class="hit-meta"><span class="date">${esc(h.date)}</span><span class="path">${hl(h.path)}</span>${chips(h)}</div>`;
+  const close = (h) => h.close ? `<span class="close" title="${esc(TEXT.close_title)}">${esc(TEXT.close)}</span>` : "";
+  const meta = (h) => `<div class="hit-meta"><span class="date">${esc(h.date)}</span>${close(h)}<span class="path">${hl(h.path)}</span>${chips(h)}</div>`;
   const hit = (i, head) => `
     <li class="hit${i === selected ? " selected" : ""}">
       ${head}
@@ -277,7 +286,7 @@ function renderResults() {
     }
     items += "</ol></li>";
   }
-  const more = found.sections > found.results.length && found.results.length >= limit
+  const more = found.sections + (found.close ?? 0) > found.results.length && found.results.length >= limit
     ? `<button class="more" data-more="1">${esc(TEXT.show_more)}</button>` : "";
   const others = FOLDERS.filter(inFocus).flatMap((f) => f.others.filter(otherMatch).map((o) => [f, o]));
   const rest = others.length ? `

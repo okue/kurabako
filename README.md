@@ -85,7 +85,7 @@ Paths are `ROOT/path` for the roots in the config (here a root named `demo`).
 
 - **Sections, not files.** Pages are split at their h1 to h3 headings; each hit is two lines, about 3 KB for ten.
   `kura show` prints the outline of a page or the lines of one section (HTML pages as text).
-- **Every word must match**, in the section or in its page's title, tags and path. Japanese and other text without
+- **Every word must match**, in the section or in its page's title, tags, path and `meta` line. Japanese and other text without
   spaces matches anywhere; an English word matches the words it starts (`cach` finds `cache`). Full-width and
   half-width letters match alike.
 - **Ranked** with BM25: the title, headings, tags and path count more than the body. At most three sections of one
@@ -95,6 +95,36 @@ Paths are `ROOT/path` for the roots in the config (here a root named `demo`).
   the one in the file name, else in the front matter, else the day the file changed.
 - `--json` for programs, `-n N` for more results, `--root DIR` to search a folder that is not in the config.
   Pages are read once and kept in `~/.cache/kura/search`; later searches read only the files that changed.
+
+### In other words: `kura semantic` (optional)
+
+Words only find what was written with the same words. `kura semantic install` adds a small Japanese language model (it
+knows some English too), and searches also find pages that say the same thing in other words:
+
+```console
+$ kura semantic install
+$ kura search slow after release -n 1
+demo/reports/2026-12/20261212_cache-comparison.mdk:32-38  Cache options for the API › 3. Risks › Cold start
+  2026-12-12 · close · The first requests after a deploy miss the cache.
+1 of 2: 0 sections in 0 pages with every word, 2 pages close in meaning; more: --limit 2. Read one: kura show PATH:LINES
+```
+
+- **One list, ranked by both.** A page's place comes from how close it is in meaning, plus how well its words match.
+  Pages with every word are always listed. Up to ten others are, marked `close` (`"close": true` in `--json`), if they
+  are close enough. With `sort:`, they come last.
+- **What you spell out still holds.** Filters, `-word`, `"phrases"`, numbers and identifiers (`ABC-123`, `useHook`) must
+  be on the page as written.
+- **It stays on your machine.** Only the install uses the network: it gets
+  [onnxruntime-node](https://www.npmjs.com/package/onnxruntime-node) from npm and
+  [ruri-v3-30m](https://huggingface.co/cl-nagoya/ruri-v3-30m) (Apache-2.0,
+  [converted to ONNX](https://huggingface.co/onnx-community/ruri-v3-30m-ONNX)) from Hugging Face, in pinned versions
+  checked by hash.
+- **What it costs.** About 170 MB on disk, 0.3 s more for each `kura search`, and about 400 MB of memory in `kura serve`.
+  Preparing the pages takes about 30 ms for each section, once; after that, only for sections that changed.
+- **Where it works.** macOS on Apple silicon, Linux and Windows (x64 and arm64). Not on Intel Macs, and not in a static
+  build: there, searches go by words.
+
+`kura semantic status` shows what is prepared, and `kura semantic remove` deletes it all.
 
 ## Reading them: `kura serve`
 
@@ -187,6 +217,7 @@ Then, as you need them:
 | Agents that write `.mdk` and use `kura search` | `kura skill install` |
 | A list of folders to serve and search | `kura init ~/notes ~/work/reports` |
 | kura running in the background (macOS) | `kura service install` |
+| Searches that also find other words for the same thing | `kura semantic install` |
 
 To upgrade:
 
@@ -202,7 +233,7 @@ To remove it:
 kura service uninstall             # if kura runs in the background
 kura skill uninstall
 npm uninstall -g kurabako          # or rm ~/.local/bin/kura, if you linked it there
-rm -rf ~/.cache/kura               # the search cache (the config in ~/.config/kura stays)
+rm -rf ~/.cache/kura               # the search cache and the semantic plugin (the config in ~/.config/kura stays)
 ```
 
 ## Command reference
@@ -215,6 +246,7 @@ rm -rf ~/.cache/kura               # the search cache (the config in ~/.config/k
 | `kura extract SRC.html [-o OUT]` | Get the `.mdk` source back from an exported report |
 | `kura search QUERY... [-n N] [--json] [--root DIR]` | Find sections of the pages in the roots |
 | `kura show PATH[:START-END] [--outline]` | Print a page, one section of it, or its outline |
+| `kura semantic install \| index \| status \| remove [--root DIR]` | Find pages by meaning too, with a local language model |
 | `kura skill install \| uninstall [--claude] [--codex] [--force]` | Install the `.mdk` writing guide as an agent skill |
 | `kura serve [ROOT...] [--port N] [--host H] [--open]` | Serve the roots in the config, or these folders (`kura ROOT...` for short) |
 | `kura build [ROOT...] [-o OUT] [--base PATH]` | Write the roots as a static site (default `./site`) |
@@ -222,7 +254,7 @@ rm -rf ~/.cache/kura               # the search cache (the config in ~/.config/k
 | `kura init [ROOT...] [--force]` | Write a config file |
 | `kura service install \| uninstall \| restart \| status \| logs` | Run kura in the background (macOS) |
 
-`serve`, `build`, `check`, `init`, `search`, `show` and `service` take `--config PATH`.
+`serve`, `build`, `check`, `init`, `search`, `show`, `semantic` and `service` take `--config PATH`.
 
 ## License
 

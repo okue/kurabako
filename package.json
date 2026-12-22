@@ -26,6 +26,7 @@
     "dist",
     "assets",
     "skills",
+    "plugins",
     "examples/demo/catalog.mdk"
   ],
   "engines": {

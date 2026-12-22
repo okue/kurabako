@@ -7,7 +7,7 @@
 import { Parser } from "htmlparser2";
 import { reportHeadings } from "./mdk.ts";
 import { noteHeadings } from "./render-md.ts";
-import { markdownText, type PageInfo, pageInfo, pageKind } from "./scan.ts";
+import { asStr, markdownText, type PageInfo, pageInfo, pageKind, splitFrontMatter } from "./scan.ts";
 import { oneLine, readText } from "./util.ts";
 
 export interface Section {
@@ -25,6 +25,8 @@ export interface Section {
 }
 
 export interface PageSections extends PageInfo {
+  /** The meta line of a report (the front matter key), as text. */
+  meta: string;
   sections: Section[];
 }
 
@@ -228,5 +230,6 @@ export function pageSections(p: string): PageSections {
     kind === "html"
       ? htmlSections(raw, info.title).map(({ pretty: _, ...s }) => s)
       : markdownSections(raw, kind === "mdk", info.title);
-  return { ...info, sections };
+  const meta = kind === "mdk" ? markdownText(asStr(splitFrontMatter(raw)[0].meta), true) : "";
+  return { ...info, meta, sections };
 }

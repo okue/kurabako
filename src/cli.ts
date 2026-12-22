@@ -19,9 +19,10 @@ import {
 } from "./config.ts";
 import * as mdk from "./mdk.ts";
 import { pageKind } from "./scan.ts";
-import { formatJson, formatText, isEmpty, loadDocs, parseQuery, search, warm } from "./search.ts";
+import { formatJson, formatText, isEmpty, loadDocs, parseQuery, search } from "./search.ts";
 import { htmlSections, pageSections } from "./sections.ts";
-import { startServer } from "./server.ts";
+import * as semantic from "./semantic.ts";
+import { startServer, warmUp } from "./server.ts";
 import * as service from "./service.ts";
 import * as skill from "./skill.ts";
 import { normalizeBase } from "./urls.ts";
@@ -137,7 +138,8 @@ const COMMANDS: Record<string, Command> = {
       'Query: words (an English word also matches words it starts), "a phrase", -word to leave out, ' +
       "tag:x, type:x, in:folder, after:2026-12-01, before:2026-12-01. " +
       "Order: sort:date (newest first), sort:date-asc, sort:title. " +
-      "Exits with 1 when nothing matches.",
+      "With the semantic plugin (kura semantic install), pages that say it in other words are listed too, marked close. " +
+      "Exits with 1 when nothing is listed.",
     positionals: [{ name: "query", nargs: "+", help: "words and filters" }],
     options: {
       limit: { type: "string", short: "n", help: "how many sections to list (default: 10)", meta: "N" },
@@ -164,6 +166,26 @@ const COMMANDS: Record<string, Command> = {
       config: CONFIG,
     },
     run: cmdShow,
+  },
+  semantic: {
+    help: "find pages by meaning too (an optional language model, about 170 MB)",
+    description:
+      "install: put a small Japanese language model (it knows some English too) on this machine, and prepare the roots. " +
+      "kura search and kura serve then also find pages that say the same thing in other words. " +
+      "It downloads from npm and huggingface.co; your pages and searches stay on this machine. " +
+      "index: prepare new and changed pages now (searches do it for a few, kura serve for all). " +
+      "status: what is installed and prepared. remove: delete it all.",
+    positionals: [{ name: "action", nargs: "1", help: "", choices: ["install", "index", "status", "remove"] }],
+    options: {
+      root: {
+        type: "string",
+        help: "prepare this folder instead of the roots in the config (repeatable)",
+        meta: "DIR",
+        multiple: true,
+      },
+      config: CONFIG,
+    },
+    run: cmdSemantic,
   },
   lint: {
     help: "check .mdk reports without writing anything",
@@ -327,7 +349,12 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       io.err(`${usage(name, cmd)}\nkura ${name}: error: ${e.message}\n`);
       return 2;
     }
-    if (e instanceof ConfigError || e instanceof service.ServiceError || e instanceof skill.SkillError) {
+    if (
+      e instanceof ConfigError ||
+      e instanceof service.ServiceError ||
+      e instanceof skill.SkillError ||
+      e instanceof semantic.SemanticError
+    ) {
       warn(`kura: ${e.message}`);
       return 2;
     }
@@ -393,7 +420,7 @@ async function cmdServe(args: Args): Promise<number> {
   say(`kura ${VERSION}: serving on ${url}`);
   for (const r of cfg.roots) say(`  ${r.name.padEnd(16)} ${r.path}${isDir(r.path) ? "" : "  (not found)"}`);
   // Read every file once in the background, so the first index and search do not wait for it.
-  void warm(cfg).catch(() => {});
+  void warmUp(cfg).catch(() => {});
   if (args.open) openInBrowser(url);
   await new Promise<void>((done) => {
     process.once("SIGINT", () => done());
@@ -534,7 +561,10 @@ function fromHere(dir: string): string {
   return rel.startsWith("..") || path.isAbsolute(rel) ? tilde(dir) : `./${rel}`;
 }
 
-function cmdSearch(args: Args): number {
+/** Sections without a vector that kura search makes one for by itself (about 30 ms each). */
+const VECTORS_PER_SEARCH = 50;
+
+async function cmdSearch(args: Args): Promise<number> {
   const query = (args.query as string[]).join(" ");
   const limit = args.limit === undefined ? 10 : Number(args.limit);
   if (!Number.isInteger(limit) || limit < 1) throw new UserError(`argument --limit: invalid value: '${args.limit}'`);
@@ -562,11 +592,54 @@ function cmdSearch(args: Args): number {
   if (isEmpty(q) || (!q.terms.length && q.not.length && isEmpty({ ...q, not: [] }))) {
     throw new UserError("give words to search for, or a filter such as tag:x");
   }
-  const result = search(loadDocs(cfg), q, limit);
+  const docs = loadDocs(cfg);
+  let near: Awaited<ReturnType<typeof semantic.closeness>> = null;
+  try {
+    near = await semantic.closeness(docs, q, VECTORS_PER_SEARCH, (n) => {
+      const folders = roots.map((r) => ` --root ${fromHere(r.path)}`).join("");
+      warn(`kura: searching by words only: ${n} sections are not prepared yet (kura semantic index${folders})`);
+    });
+  } catch (e) {
+    warn(`kura: searching by words only: ${(e as Error).message}`);
+  }
+  const result = search(docs, q, limit, near);
   if (args.json) io.out(formatJson(result, query, prefixes, port));
   else if (result.hits.length) io.out(formatText(result, limit, prefixes));
   else warn(`no sections match: ${query}`);
   return result.hits.length ? 0 : 1;
+}
+
+async function cmdSemantic(args: Args): Promise<number> {
+  const action = String(args.action);
+  if (action === "remove") {
+    say(semantic.remove());
+    return 0;
+  }
+  const roots = folderRoots((args.root as string[] | undefined) ?? []);
+  const file = configPath(args);
+  const cfg = roots.length ? new Config(roots) : fs.existsSync(file) ? loadConfig(file) : new Config();
+  if (action === "install") {
+    await semantic.install(say);
+    say(`✓ installed in ${tilde(semantic.dir())}`);
+  }
+  if (!semantic.plugin.installed()) {
+    say("semantic search is not installed (kura semantic install)");
+    return 1;
+  }
+  const docs = loadDocs(cfg);
+  if (action !== "status") {
+    let shown = Date.now();
+    await semantic.index(docs, (done, total) => {
+      if (done < total && Date.now() - shown < 5000) return;
+      shown = Date.now();
+      say(`preparing the pages: ${done} of ${total} sections`);
+    });
+  }
+  for (const r of cfg.roots) {
+    const [ready, total] = semantic.progress(docs.filter((d) => d.root === r));
+    say(`  ${ready === total ? "✓" : "…"} ${r.name.padEnd(16)} ${ready} of ${total} sections prepared`);
+  }
+  return 0;
 }
 
 /** The file a `kura show` target names: a path from kura search (root/path), or a file path. */

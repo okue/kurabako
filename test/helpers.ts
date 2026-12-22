@@ -21,6 +21,9 @@ export function tmpDir(): string {
   return d;
 }
 
+// Never the user's own cache, nor the semantic plugin installed in it.
+process.env.XDG_CACHE_HOME = tmpDir();
+
 /** Write a file, making its folders. */
 export function write(file: string, content: string | Uint8Array): string {
   fs.mkdirSync(path.dirname(file), { recursive: true });

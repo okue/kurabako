@@ -2,16 +2,21 @@
 // static build, which runs it in the browser. Plain JavaScript without Node: keep it that way. Types: rank.d.ts.
 //
 // Every section is matched as text: a word of the query must appear in the section (its body or its headings) or in
-// its page (title, path, tags and type). Japanese and other text without spaces matches anywhere; a word that starts
+// its page (title, path, tags, type and the meta line of a report). Japanese and other text without spaces matches anywhere; a word that starts
 // with a letter or digit must start a word in the text ("cach" finds "cache", not "ocache"). Sections that contain
 // every word are ranked with BM25F: the title, headings, tags and path count more than the body, and only the body
 // is weighed against its length, so a short section does not win on its title alone.
+//
+// With the semantic plugin (src/semantic.ts), search() also gets how close each section is to the query in meaning.
+// It then ranks by both, and lists pages that are close in meaning without having every word.
 
 const FILTERS = ["tag", "type", "in", "after", "before", "sort"];
 /** The orders sort: takes. The first is the default; date is newest first. */
 export const SORTS = ["relevance", "date", "date-asc", "title"];
 const TOKEN = new RegExp(`(-?)(?:(${FILTERS.join("|")}):)?(?:"([^"]*)"?|(\\S+))`, "gu");
 const DATE = /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/;
+/** Numbers and identifiers (ABC-123, cache_dir, useHook): only a page that has them as written can be meant. */
+const IDENTIFIER = /[\p{Nd}_]|\p{Ll}\p{Lu}/u;
 const SPACES = /\s+/gu;
 
 /** NFKC, lower case, whitespace runs as one space: full-width and half-width letters and digits match alike. */
@@ -24,6 +29,8 @@ export class QueryError extends Error {}
 export function parseQuery(q) {
   const query = {
     terms: [],
+    text: "", // the terms as written, for matching by meaning
+    exact: [], // the terms that count only as written: phrases and identifiers
     not: [],
     tags: [],
     notTags: [],
@@ -35,9 +42,11 @@ export function parseQuery(q) {
     before: "",
     sort: SORTS[0],
   };
+  const written = [];
   for (const m of q.matchAll(TOKEN)) {
     const [, minus, filter, quoted, bare] = m;
-    const value = normalize(quoted ?? bare ?? "");
+    const raw = quoted ?? bare ?? "";
+    const value = normalize(raw);
     if (!value || value === "-") continue;
     const neg = minus === "-";
     if (filter === "after" || filter === "before") {
@@ -52,10 +61,15 @@ export function parseQuery(q) {
       (neg ? query.notTypes : query.types).push(value);
     } else if (filter === "in") {
       (neg ? query.notWithin : query.within).push(value.replace(/^\/+/, ""));
+    } else if (neg) {
+      query.not.push(value);
     } else {
-      (neg ? query.not : query.terms).push(value);
+      query.terms.push(value);
+      written.push(raw);
+      if (quoted !== undefined || IDENTIFIER.test(raw)) query.exact.push(value);
     }
   }
+  query.text = written.join(" ").normalize("NFKC").trim();
   return query;
 }
 
@@ -151,13 +165,11 @@ function fieldsOf(section) {
 }
 
 function fieldsOfPage(page) {
-  const tags = [...page.tags, page.type].join(" ");
+  const from = { title: page.title, path: page.path, tags: [...page.tags, page.type].join(" "), meta: page.meta ?? "" };
   let f = pageFields.get(page.sections);
-  if (!f || f.title.source !== page.title || f.path.source !== page.path || f.tags.source !== tags) {
-    f = { title: new Field(page.title), path: new Field(page.path), tags: new Field(tags) };
-    f.title.source = page.title;
-    f.path.source = page.path;
-    f.tags.source = tags;
+  if (!f || Object.keys(from).some((k) => f.from[k] !== from[k])) {
+    f = { from };
+    for (const k of Object.keys(from)) f[k] = new Field(from[k]);
     pageFields.set(page.sections, f);
   }
   return f;
@@ -166,11 +178,18 @@ function fieldsOfPage(page) {
 // ---------------------------------------------------------------- ranking
 
 /** How much a match counts in each field. */
-const WEIGHTS = { title: 4, heading: 3, tags: 2, path: 2, body: 1 };
+const WEIGHTS = { title: 4, heading: 3, tags: 2, path: 2, meta: 2, body: 1 };
 const K1 = 1.2;
 const B = 0.75;
 /** At most this many sections of one page are listed, so one long page does not fill the results. */
 export const PER_PAGE = 3;
+
+/**
+ * Matching by meaning, tuned on a set of real queries. Closeness runs from 0 (unrelated) to about 1. A result ranks by
+ * its page's closeness plus words × its share of the best word score. Pages without every word are listed from min on,
+ * at most pages of them.
+ */
+const CLOSE = { min: 0.325, pages: 10, words: 0.5, top: 3 };
 
 const isHigh = (c) => c >= 0xd800 && c <= 0xdbff;
 const isLow = (c) => c >= 0xdc00 && c <= 0xdfff;
@@ -216,11 +235,56 @@ const PAGE_ORDERS = {
   title: (a, b) => titles.compare(a.page.title, b.page.title) || newest(a, b) || byText(a.page.path, b.page.path),
 };
 
+const PAGE_FIELDS = ["title", "path", "tags", "meta"];
+const inPage = (pf, t) => PAGE_FIELDS.some((k) => pf[k].find(t) >= 0);
+const inSection = ({ heading, body }, t) => heading.find(t) >= 0 || body.find(t) >= 0;
+
+/** How close a page is: the mean of its closest sections, and the closest one, leaving out those with a -word. */
+function closestOf(page, near, q) {
+  if (q.not.some((t) => inPage(fieldsOfPage(page), t))) return null;
+  const top = []; // the closest, best first: a page can have hundreds of sections, so they are not all sorted
+  let section = null;
+  let nearest = -1;
+  for (let i = 0; i < near.length; i++) {
+    const n = near[i];
+    if (Number.isNaN(n) || (q.not.length && q.not.some((t) => inSection(fieldsOf(page.sections[i]), t)))) continue;
+    if (n > nearest && page.sections[i].text) {
+      nearest = n;
+      section = page.sections[i];
+    }
+    if (top.length === CLOSE.top && n <= top[top.length - 1]) continue;
+    let at = top.length;
+    while (at > 0 && top[at - 1] < n) at--;
+    top.splice(at, 0, n);
+    top.length = Math.min(top.length, CLOSE.top);
+  }
+  return section && { score: top.reduce((sum, n) => sum + n, 0) / top.length, section };
+}
+
+/** The pages closest in meaning among those that have the terms that count only as written, one section of each. */
+function closePages(closest, q) {
+  const hits = [];
+  const ordered = [...closest].filter(([, c]) => c.score >= CLOSE.min).sort((a, b) => b[1].score - a[1].score);
+  for (const [page, { score, section }] of ordered) {
+    if (hits.length === CLOSE.pages) break;
+    const has = (t) => inPage(fieldsOfPage(page), t) || page.sections.some((s) => inSection(fieldsOf(s), t));
+    if (!q.exact.every(has)) continue;
+    const { body } = fieldsOf(section);
+    const shown = q.terms.find((t) => body.find(t) >= 0) ?? null;
+    hits.push({ page, section, score, snippet: snippet(body, shown), close: true });
+  }
+  return hits;
+}
+
 /**
  * The sections of pages that match q, in the order q.sort names (best first unless it says otherwise), at most limit
  * of them. In every order, the sections listed of one page are its best ones.
+ *
+ * closeness(page) gives how close each of its sections is to q in meaning (NaN: unknown), or null. With it, results
+ * rank by words and meaning together, and pages close in meaning are listed too (hits with close: true). An order
+ * other than best first says nothing about how well a page fits, so there they come last.
  */
-export function search(pages, q, limit = 10) {
+export function search(pages, q, limit = 10, closeness = null) {
   const kept = pages.filter((p) => keep(p, q));
   const pageOrder = PAGE_ORDERS[q.sort];
 
@@ -234,7 +298,7 @@ export function search(pages, q, limit = 10) {
       })
       .filter((h) => !q.not.some((t) => fieldsOf(h.section).body.find(t) >= 0))
       .sort(pageOrder ?? newest);
-    return { hits: hits.slice(0, limit), sections: hits.length, pages: hits.length, capped: false };
+    return { hits: hits.slice(0, limit), sections: hits.length, pages: hits.length, capped: false, close: 0 };
   }
 
   // Count every term in every field of every section: BM25 needs, for each term, how many sections contain it.
@@ -244,8 +308,8 @@ export function search(pages, q, limit = 10) {
   const matches = [];
   for (const page of kept) {
     const pf = fieldsOfPage(page);
-    const pageTf = q.terms.map((t) => [pf.title.count(t), pf.path.count(t), pf.tags.count(t)]);
-    const pageNot = q.not.some((t) => pf.title.find(t) >= 0 || pf.path.find(t) >= 0 || pf.tags.find(t) >= 0);
+    const pageTf = q.terms.map((t) => PAGE_FIELDS.reduce((sum, k) => sum + WEIGHTS[k] * pf[k].count(t), 0));
+    const pageNot = q.not.some((t) => inPage(pf, t));
     for (const section of page.sections) {
       total += 1;
       totalLength += section.text.length;
@@ -254,9 +318,7 @@ export function search(pages, q, limit = 10) {
       const around = [];
       const inBody = [];
       q.terms.forEach((t, i) => {
-        const [title, where, tags] = pageTf[i];
-        const a =
-          WEIGHTS.title * title + WEIGHTS.path * where + WEIGHTS.tags * tags + WEIGHTS.heading * heading.count(t);
+        const a = pageTf[i] + WEIGHTS.heading * heading.count(t);
         const b = body.count(t);
         if (a + b > 0) df[i] += 1;
         else all = false;
@@ -265,7 +327,7 @@ export function search(pages, q, limit = 10) {
       });
       // A heading with nothing under it but more headings: its subsections carry its heading and are listed instead.
       if (!all || pageNot || !section.text) continue;
-      if (q.not.some((t) => heading.find(t) >= 0 || body.find(t) >= 0)) continue;
+      if (q.not.some((t) => inSection({ heading, body }, t))) continue;
       matches.push({ page, section, body, heading, around, inBody });
     }
   }
@@ -284,8 +346,26 @@ export function search(pages, q, limit = 10) {
       if (n && (best === null || idf[i] > idf[best])) best = i;
     });
     const onlyPage = best === null && q.terms.every((t) => heading.find(t) < 0);
-    return { page, section, score, snippet: snippet(body, best === null ? null : q.terms[best]), onlyPage };
+    // A word that is only in the meta line would not show anywhere else in the result.
+    const { meta } = fieldsOfPage(page);
+    const inMeta = onlyPage && q.terms.find((t) => meta.find(t) >= 0);
+    const text = inMeta ? snippet(meta, inMeta) : snippet(body, best === null ? null : q.terms[best]);
+    return { page, section, score, snippet: text, onlyPage };
   });
+
+  let close = [];
+  if (closeness) {
+    const closest = new Map();
+    for (const page of kept) {
+      const near = closeness(page);
+      const c = near && closestOf(page, near, q);
+      if (c) closest.set(page, c);
+    }
+    const top = ranked.reduce((max, h) => Math.max(max, h.score), 0) || 1;
+    for (const h of ranked) h.score = (closest.get(h.page)?.score ?? 0) + (CLOSE.words * h.score) / top;
+    for (const h of ranked) closest.delete(h.page); // it is listed for its words
+    close = closePages(closest, q);
+  }
   const best = (a, b) => b.score - a.score || newest(a, b) || a.section.start - b.section.start;
   ranked.sort(pageOrder ? (a, b) => pageOrder(a, b) || best(a, b) : best);
 
@@ -298,14 +378,16 @@ export function search(pages, q, limit = 10) {
     return true;
   });
   const perPage = new Map();
-  const hits = [];
+  const all = [];
   for (const { onlyPage: _, ...h } of listed) {
     const n = perPage.get(h.page.sections) ?? 0;
     perPage.set(h.page.sections, n + 1);
-    if (n < PER_PAGE && hits.length < limit) hits.push(h);
+    if (n < PER_PAGE) all.push(h);
   }
+  all.push(...close);
+  if (close.length && !pageOrder) all.sort(best);
   const capped = [...perPage.values()].some((n) => n > PER_PAGE);
-  return { hits, sections: listed.length, pages: perPage.size, capped };
+  return { hits: all.slice(0, limit), sections: listed.length, pages: perPage.size, capped, close: close.length };
 }
 
 /**

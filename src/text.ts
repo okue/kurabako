@@ -32,6 +32,9 @@ export const TEXT: Record<string, string> = {
   found: "{sections} in {pages}",
   found_top: "Top {shown} of {sections} in {pages}",
   per_page: "{n} at most from one page",
+  close: "close in meaning",
+  close_title: "This page does not have every word, but says something close to them",
+  found_close: "{n} close in meaning",
   // .md pages
   search_link: "Search ⌘K",
   source: "Source",

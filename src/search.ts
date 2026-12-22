@@ -40,7 +40,7 @@ export interface Doc extends PageSections {
 }
 
 /** Bump when pageSections() changes what it returns, so old cache files are read again. */
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 
 type Packed = [
   stamp: string,
@@ -50,18 +50,19 @@ type Packed = [
   mtime: number,
   type: string,
   tags: string[],
+  meta: string,
   sections: [number, string[], string, number, number, string][],
 ];
 
 function pack(stamp: string, d: PageSections): Packed {
-  const secs = d.sections.map((s) => [s.level, s.heading, s.id, s.start, s.end, s.text] as Packed[7][number]);
-  return [stamp, d.kind, d.title, d.date, d.mtime, d.type, d.tags, secs];
+  const secs = d.sections.map((s) => [s.level, s.heading, s.id, s.start, s.end, s.text] as Packed[8][number]);
+  return [stamp, d.kind, d.title, d.date, d.mtime, d.type, d.tags, d.meta, secs];
 }
 
 function unpack(p: Packed): PageSections {
-  const [, kind, title, date, mtime, type, tags, secs] = p;
+  const [, kind, title, date, mtime, type, tags, meta, secs] = p;
   const sections = secs.map(([level, heading, id, start, end, text]) => ({ level, heading, id, start, end, text }));
-  return { kind, title, date, mtime, type, tags, sections };
+  return { kind, title, date, mtime, type, tags, meta, sections };
 }
 
 export function cacheDir(): string {
@@ -193,18 +194,23 @@ function label(h: Hit<Doc>): string {
   return parts.length > LABEL_MAX ? `${parts.slice(0, LABEL_MAX - 1).join("")}…` : parts.join("");
 }
 
-/** Two lines a hit: where it is and its headings, then its date and a snippet. */
+/** Two lines a hit: where it is and its headings, then its date and a snippet. close: it lacks a word of the query. */
 export function formatText(result: Result<Doc>, limit: number, prefixes: Map<Root, string>): string {
   const out: string[] = [];
   for (const h of result.hits) {
     out.push(`${where(h.page, prefixes)}:${h.section.start}-${h.section.end}  ${label(h)}`);
-    out.push(`  ${h.page.date}${h.snippet ? ` · ${h.snippet}` : ""}`);
+    out.push(`  ${[h.page.date, h.close ? "close" : "", h.snippet].filter(Boolean).join(" · ")}`);
   }
   const shown = result.hits.length;
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const total = result.sections + result.close;
   let foot = `${shown} of ${plural(result.sections, "section")} in ${plural(result.pages, "page")}`;
+  if (result.close) {
+    const words = `${plural(result.sections, "section")} in ${plural(result.pages, "page")} with every word`;
+    foot = `${shown} of ${total}: ${words}, ${plural(result.close, "page")} close in meaning`;
+  }
   if (result.capped) foot += ` (${PER_PAGE} at most from one page)`;
-  if (shown === limit && shown < result.sections) foot += `; more: --limit ${limit * 2}`;
+  if (shown === limit && shown < total) foot += `; more: --limit ${limit * 2}`;
   out.push(`${foot}. Read one: kura show PATH:LINES`);
   return `${out.join("\n")}\n`;
 }
@@ -227,9 +233,11 @@ export function formatJson(
     type: h.page.type,
     tags: h.page.tags,
     score: Math.round(h.score * 1000) / 1000,
+    ...(h.close ? { close: true } : {}),
     snippet: h.snippet,
   }));
-  return `${JSON.stringify({ query, sections: result.sections, pages: result.pages, results })}\n`;
+  const { sections, pages, close } = result;
+  return `${JSON.stringify({ query, sections, pages, close, results })}\n`;
 }
 
 /** What the index page shows of a result: the server's search API sends this, and a static build makes it. */
@@ -239,6 +247,7 @@ export function apiResult(result: Result<Doc>, q: Query): unknown {
     sort: q.sort,
     sections: result.sections,
     pages: result.pages,
+    close: result.close,
     capped: result.capped,
     perPage: PER_PAGE,
     results: result.hits.map((h) => ({
@@ -250,6 +259,7 @@ export function apiResult(result: Result<Doc>, q: Query): unknown {
       date: h.page.date,
       type: h.page.type,
       tags: h.page.tags,
+      close: Boolean(h.close),
       snippet: h.snippet,
     })),
   };
@@ -269,6 +279,7 @@ export function staticIndex(cfg: Config): unknown[] {
     kind: d.kind,
     type: d.type,
     tags: d.tags,
+    meta: d.meta,
     sections: d.sections.map((s) => [s.level, s.heading, s.id, s.start, s.end, s.text]),
   }));
 }
