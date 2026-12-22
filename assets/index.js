@@ -234,7 +234,15 @@ function renderSections() {
   return [shown, total];
 }
 
-// The matching sections: the title and headings link to the section.
+/** The results with the sections of one page together, at the place of the first one. */
+function byPage(results) {
+  const pages = new Map();
+  for (const h of results) pages.set(h.path, [...(pages.get(h.path) ?? []), h]);
+  return [...pages.values()].flat();
+}
+
+// The matching sections. A page with one shows it as title › headings; a page with more shows its title, date and
+// tags once, with the sections below. Every .hit is a section, in the order of found.results (see select).
 function renderResults() {
   if (!found) {
     $("#sections").innerHTML = `<div class="empty">${esc(TEXT.searching)}</div>`;
@@ -244,12 +252,31 @@ function renderResults() {
     $("#sections").innerHTML = `<div class="warn">${esc(found.error)}</div>`;
     return;
   }
-  const items = found.results.map((h, i) => `
-    <li class="hit${i === selected ? " selected" : ""}" data-index="${i}">
-      <a class="hit-title" href="${esc(h.href)}">${hl(h.title)}${h.heading.map((x) => `<span class="sep">›</span>${hl(x)}`).join("")}</a><span class="kind kind-${esc(h.kind)}">${esc(h.kind)}</span>
-      <div class="hit-meta"><span class="date">${esc(h.date)}</span><span class="path">${hl(h.path)}</span>${chips(h)}</div>
-      ${h.snippet ? `<div class="snippet">${hl(h.snippet)}</div>` : ""}
-    </li>`).join("");
+  const link = (cls, href, names) =>
+    `<a class="${cls}" href="${esc(href)}">${names.map((x) => hl(x)).join('<span class="sep">›</span>')}</a>`;
+  const kind = (h) => `<span class="kind kind-${esc(h.kind)}">${esc(h.kind)}</span>`;
+  const meta = (h) => `<div class="hit-meta"><span class="date">${esc(h.date)}</span><span class="path">${hl(h.path)}</span>${chips(h)}</div>`;
+  const hit = (i, head) => `
+    <li class="hit${i === selected ? " selected" : ""}">
+      ${head}
+      ${found.results[i].snippet ? `<div class="snippet">${hl(found.results[i].snippet)}</div>` : ""}
+    </li>`;
+  let items = "";
+  for (let i = 0; i < found.results.length;) {
+    const h = found.results[i];
+    let end = i + 1;
+    while (found.results[end]?.path === h.path) end++;
+    if (end === i + 1) {
+      items += hit(i++, link("hit-title", h.href, [h.title, ...h.heading]) + kind(h) + meta(h));
+      continue;
+    }
+    items += `<li class="hit-page">${link("hit-title", h.href.split("#")[0], [h.title])}${kind(h)}${meta(h)}<ol>`;
+    for (; i < end; i++) {
+      const { href, title, heading } = found.results[i];
+      items += hit(i, link("hit-section", href, heading.length ? heading : [title])); // no heading: the top of the page
+    }
+    items += "</ol></li>";
+  }
   const more = found.sections > found.results.length && found.results.length >= limit
     ? `<button class="more" data-more="1">${esc(TEXT.show_more)}</button>` : "";
   const others = FOLDERS.filter(inFocus).flatMap((f) => f.others.filter(otherMatch).map((o) => [f, o]));
@@ -329,8 +356,11 @@ async function runSearch() {
       result = await res.json();
     }
     if (mine !== seq) return; // a newer search is on its way
+    const chosen = selected > 0 ? found?.results?.[selected]?.href : null;
     found = result;
-    selected = Math.min(selected, Math.max(0, (found.results?.length ?? 1) - 1));
+    if (found.results) found.results = byPage(found.results);
+    // "Show more" can add sections above the chosen one: stay on it
+    if (chosen) selected = Math.max(0, found.results?.findIndex((h) => h.href === chosen) ?? 0);
     render();
   } catch (e) { console.error(e); }
 }

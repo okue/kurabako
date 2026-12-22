@@ -101,12 +101,19 @@ td.tags { width: 32%; }
 .snippet { color: var(--muted); font-size: 12.5px; margin-top: 3px; line-height: 1.55; }
 .empty { color: var(--muted); padding: 30px 0; text-align: center; }
 ol.results { list-style: none; margin: 18px 0 0; padding: 0; }
-.hit { padding: 10px 12px; border-top: 1px solid var(--border); border-left: 3px solid transparent; }
-.hit:last-child { border-bottom: 1px solid var(--border); }
+ol.results > li { border-top: 1px solid var(--border); }
+ol.results > li:last-child { border-bottom: 1px solid var(--border); }
+.hit { padding: 10px 12px; border-left: 3px solid transparent; }
+.hit-page { padding: 10px 0 8px; }
+.hit-page > :not(ol) { margin-left: 15px; }
+.hit-page > .kind { margin-left: 7px; }
+.hit-page ol { list-style: none; margin: 6px 0 0 15px; padding: 0; }
+.hit-page .hit { padding: 5px 12px; }
+.hit-section { font-weight: 500; font-size: 13.5px; }
 .hit:hover { background: var(--bg2); }
 .hit.selected { background: var(--bg2); border-left-color: var(--accent); }
 .hit-title { font-weight: 600; font-size: 14.5px; }
-.hit-title .sep { margin: 0 6px; color: var(--muted); font-weight: 400; }
+:is(.hit-title, .hit-section) .sep { margin: 0 6px; color: var(--muted); font-weight: 400; }
 .hit-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 3px; font-size: 12px; color: var(--muted); }
 .hit-meta .date { font-variant-numeric: tabular-nums; }
 .hit-meta .path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; word-break: break-all; }

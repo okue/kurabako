@@ -106,8 +106,8 @@ a coding agent wrote last week — and browse all of them in one folder tree.
 - **One tree for many folders.** Each folder ("root") gets a section; subfolders nest under it.
 - **Three formats.** `.mdk` reports get their fixed look, `.md` notes are rendered (front matter, `[[wikilinks]]`,
   callouts, mermaid, footnotes, backlinks), and `.html` files are served as they are.
-- **Search that jumps to the section.** Type in the search box and the matching sections are listed best first, with
-  the words marked; a click opens the page at that heading. `/` or ⌘K goes to the box, ↑ ↓ choose and Enter opens.
+- **Search that jumps to the section.** Type in the search box and the matching sections are listed best first, those
+  of one page together, with the words marked; a click opens the page at that heading. `/` or ⌘K goes to the box, ↑ ↓ choose and Enter opens.
   The box takes the same words and filters as `kura search`, and a menu sorts the results by date or title. A static
   build (`kura build`) searches the same way in the browser.
 - **Filters.** Buttons for the `type` and `tags` front matter keys. Select multiple tags to match all of them. Use
