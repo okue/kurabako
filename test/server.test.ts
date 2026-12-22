@@ -190,6 +190,9 @@ siteTest("search finds sections in the body but not in scripts", async (site) =>
   assert.deepEqual((await json(site, "/_kura/api/search?q=notfound")).results, []);
   assert.deepEqual((await json(site, "/_kura/api/search?q=")).results, []);
   assert.equal((await get(site, "/_kura/api/search?q=after:soon")).status, 400);
+  assert.equal(found.sort, "relevance");
+  assert.equal((await json(site, "/_kura/api/search?q=zebra%20sort:date")).sort, "date");
+  assert.equal((await get(site, "/_kura/api/search?q=zebra%20sort:size")).status, 400);
 });
 
 siteTest("search links to the section, and takes filters and a limit", async (site) => {

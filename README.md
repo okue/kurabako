@@ -91,6 +91,8 @@ Paths are `ROOT/path` for the roots in the config (here a root named `demo`).
 - **Ranked** with BM25: the title, headings, tags and path count more than the body. At most three sections of one
   page are listed.
 - **Filters**: `"a phrase"`, `-word`, `tag:x`, `type:x`, `in:folder` (or `in:root/folder`), `after:2026-12-01`, `before:2026-12-01`.
+- **Order**: best match first, or `sort:date` (newest first), `sort:date-asc` (oldest first), `sort:title`. The date is
+  the one in the file name, else in the front matter, else the day the file changed.
 - `--json` for programs, `-n N` for more results, `--root DIR` to search a folder that is not in the config.
   Pages are read once and kept in `~/.cache/kura/search`; later searches read only the files that changed.
 
@@ -106,8 +108,8 @@ a coding agent wrote last week — and browse all of them in one folder tree.
   callouts, mermaid, footnotes, backlinks), and `.html` files are served as they are.
 - **Search that jumps to the section.** Type in the search box and the matching sections are listed best first, with
   the words marked; a click opens the page at that heading. `/` or ⌘K goes to the box, ↑ ↓ choose and Enter opens.
-  The box takes the same words and filters as `kura search`, and a static build (`kura build`) searches the same way
-  in the browser.
+  The box takes the same words and filters as `kura search`, and a menu sorts the results by date or title. A static
+  build (`kura build`) searches the same way in the browser.
 - **Filters.** Buttons for the `type` and `tags` front matter keys. Select multiple tags to match all of them. Use
   Back to undo the last filter change.
 - **Nothing to build.** Pages render on request, so a saved file shows up on reload. The config reloads by itself too.

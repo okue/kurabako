@@ -22,6 +22,8 @@ export interface RankPage {
   sections: RankSection[];
 }
 
+export type Sort = "relevance" | "date" | "date-asc" | "title";
+
 export interface Query {
   terms: string[];
   not: string[];
@@ -33,6 +35,7 @@ export interface Query {
   notWithin: string[];
   after: string;
   before: string;
+  sort: Sort;
 }
 
 export interface Hit<P extends RankPage> {
@@ -50,6 +53,7 @@ export interface Result<P extends RankPage> {
 }
 
 export const PER_PAGE: number;
+export const SORTS: Sort[];
 export class QueryError extends Error {}
 export function normalize(s: string): string;
 export function parseQuery(q: string): Query;

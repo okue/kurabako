@@ -136,6 +136,7 @@ const COMMANDS: Record<string, Command> = {
       "PATH:LINES with the headings, then the date and a snippet. " +
       'Query: words (an English word also matches words it starts), "a phrase", -word to leave out, ' +
       "tag:x, type:x, in:folder, after:2026-12-01, before:2026-12-01. " +
+      "Order: sort:date (newest first), sort:date-asc, sort:title. " +
       "Exits with 1 when nothing matches.",
     positionals: [{ name: "query", nargs: "+", help: "words and filters" }],
     options: {

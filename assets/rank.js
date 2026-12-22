@@ -7,7 +7,9 @@
 // every word are ranked with BM25F: the title, headings, tags and path count more than the body, and only the body
 // is weighed against its length, so a short section does not win on its title alone.
 
-const FILTERS = ["tag", "type", "in", "after", "before"];
+const FILTERS = ["tag", "type", "in", "after", "before", "sort"];
+/** The orders sort: takes. The first is the default; date is newest first. */
+export const SORTS = ["relevance", "date", "date-asc", "title"];
 const TOKEN = new RegExp(`(-?)(?:(${FILTERS.join("|")}):)?(?:"([^"]*)"?|(\\S+))`, "gu");
 const DATE = /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/;
 const SPACES = /\s+/gu;
@@ -31,6 +33,7 @@ export function parseQuery(q) {
     notWithin: [],
     after: "",
     before: "",
+    sort: SORTS[0],
   };
   for (const m of q.matchAll(TOKEN)) {
     const [, minus, filter, quoted, bare] = m;
@@ -40,6 +43,9 @@ export function parseQuery(q) {
     if (filter === "after" || filter === "before") {
       if (!DATE.test(value)) throw new QueryError(`${filter}: wants a date like 2026-12-01, not ${value}`);
       query[filter] = value;
+    } else if (filter === "sort") {
+      if (!SORTS.includes(value)) throw new QueryError(`sort: wants one of ${SORTS.join(", ")}, not ${value}`);
+      query.sort = value; // the last one counts
     } else if (filter === "tag") {
       (neg ? query.notTags : query.tags).push(value.replace(/^#/, ""));
     } else if (filter === "type") {
@@ -53,7 +59,7 @@ export function parseQuery(q) {
   return query;
 }
 
-/** Whether the query asks for anything: words, or a filter. */
+/** Whether the query asks for anything: words, or a filter (sort: alone asks for nothing). */
 export function isEmpty(q) {
   return ![
     q.terms,
@@ -200,13 +206,25 @@ function snippet(body, term) {
   return (start ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
 }
 
-/** Rank the sections of pages that match q, best first, at most limit of them. */
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const newest = (a, b) => byText(b.page.date, a.page.date) || b.page.mtime - a.page.mtime;
+const titles = new Intl.Collator(undefined, { numeric: true });
+/** The orders of pages. Each ends with the path, so the sections of one page stay together. */
+const PAGE_ORDERS = {
+  date: (a, b) => newest(a, b) || byText(a.page.path, b.page.path),
+  "date-asc": (a, b) => newest(b, a) || byText(a.page.path, b.page.path),
+  title: (a, b) => titles.compare(a.page.title, b.page.title) || newest(a, b) || byText(a.page.path, b.page.path),
+};
+
+/**
+ * The sections of pages that match q, in the order q.sort names (best first unless it says otherwise), at most limit
+ * of them. In every order, the sections listed of one page are its best ones.
+ */
 export function search(pages, q, limit = 10) {
   const kept = pages.filter((p) => keep(p, q));
-  const newest = (a, b) =>
-    a.page.date !== b.page.date ? (a.page.date < b.page.date ? 1 : -1) : b.page.mtime - a.page.mtime;
+  const pageOrder = PAGE_ORDERS[q.sort];
 
-  // Only filters: the pages, newest first, each by its first section.
+  // Only filters: the pages, newest first unless q.sort says otherwise, each by its first section.
   if (!q.terms.length) {
     const hits = kept
       .filter((p) => p.sections.length)
@@ -215,7 +233,7 @@ export function search(pages, q, limit = 10) {
         return { page, section, score: 0, snippet: snippet(fieldsOf(section).body, null) };
       })
       .filter((h) => !q.not.some((t) => fieldsOf(h.section).body.find(t) >= 0))
-      .sort(newest);
+      .sort(pageOrder ?? newest);
     return { hits: hits.slice(0, limit), sections: hits.length, pages: hits.length, capped: false };
   }
 
@@ -268,7 +286,8 @@ export function search(pages, q, limit = 10) {
     const onlyPage = best === null && q.terms.every((t) => heading.find(t) < 0);
     return { page, section, score, snippet: snippet(body, best === null ? null : q.terms[best]), onlyPage };
   });
-  ranked.sort((a, b) => b.score - a.score || newest(a, b) || a.section.start - b.section.start);
+  const best = (a, b) => b.score - a.score || newest(a, b) || a.section.start - b.section.start;
+  ranked.sort(pageOrder ? (a, b) => pageOrder(a, b) || best(a, b) : best);
 
   // Sections that match only through the page (its title, tags or path) are all alike: list the first one.
   const seen = new Set();

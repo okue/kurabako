@@ -79,6 +79,10 @@ a.badge:hover { text-decoration: none; }
   background: color-mix(in srgb, var(--accent) 8%, var(--bg)); }
 #clear::before { content: "×"; margin-right: 5px; font-size: 16px; line-height: 1; }
 #clear:hover { background: var(--accent); color: var(--bg); }
+.sort { margin-left: auto; color: var(--muted); font-size: 12px; }
+.sort[hidden] { display: none; }
+.sort select { margin-left: 6px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg2); color: var(--fg); font: inherit; font-size: 13px; }
 section.folder { margin-top: 26px; }
 section.folder h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 4px; font-size: 15px; }
 section.folder h2 a { color: var(--fg); }

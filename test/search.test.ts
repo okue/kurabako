@@ -6,7 +6,7 @@ import { anchor } from "../assets/rank.js";
 import { main } from "../src/cli.ts";
 import { Config, makeRoots } from "../src/config.ts";
 import { renderText } from "../src/mdk.ts";
-import { cacheDir, loadDocs, PER_PAGE, parseQuery, search } from "../src/search.ts";
+import { cacheDir, isEmpty, loadDocs, PER_PAGE, parseQuery, search } from "../src/search.ts";
 import { htmlSections, pageSections } from "../src/sections.ts";
 import { tilde } from "../src/util.ts";
 import { capture } from "./cli-helpers.ts";
@@ -145,6 +145,10 @@ test("query syntax", () => {
   assert.equal(q.after, "2026-12");
   assert.equal(q.before, "2027");
   assert.throws(() => parseQuery("after:yesterday"), /wants a date/);
+  assert.equal(q.sort, "relevance");
+  assert.equal(parseQuery("cache sort:title sort:date").sort, "date"); // the last one counts
+  assert.throws(() => parseQuery("sort:size"), /sort: wants one of relevance, date, date-asc, title, not size/);
+  assert.ok(isEmpty(parseQuery("sort:date"))); // an order alone asks for nothing
 });
 
 // ---------------------------------------------------------------- matching and ranking
@@ -194,6 +198,43 @@ test("one page fills at most PER_PAGE results", () => {
   assert.equal(result.hits.length, PER_PAGE);
   assert.equal(result.sections, 6);
   assert.ok(result.capped);
+});
+
+test("sort: orders the results by date or title", () => {
+  write(path.join(vault, "20260110_b.mdk"), "# Part 10\n\ngadget\n");
+  write(path.join(vault, "20260320_a.mdk"), "# Part 9\n\ngadget gadget gadget gadget\n");
+  write(path.join(vault, "20260205_c.mdk"), "# Gadget\n\ngadget\n");
+  const names = (q: string) => find(q).hits.map((h) => h.page.rel);
+  assert.equal(names("gadget")[0], "20260205_c.mdk"); // the title counts most
+  assert.deepEqual(names("gadget sort:relevance"), names("gadget"));
+  assert.deepEqual(names("gadget sort:date"), ["20260320_a.mdk", "20260205_c.mdk", "20260110_b.mdk"]);
+  assert.deepEqual(names("gadget sort:date-asc"), ["20260110_b.mdk", "20260205_c.mdk", "20260320_a.mdk"]);
+  assert.deepEqual(names("gadget sort:title"), ["20260205_c.mdk", "20260320_a.mdk", "20260110_b.mdk"]); // 9 before 10
+  // only filters: newest first, unless sort: says otherwise
+  assert.deepEqual(names("before:2026-04"), ["20260320_a.mdk", "20260205_c.mdk", "20260110_b.mdk"]);
+  assert.deepEqual(names("before:2026-04 sort:date-asc"), ["20260110_b.mdk", "20260205_c.mdk", "20260320_a.mdk"]);
+  // the limit cuts after sorting
+  assert.deepEqual(
+    find("gadget sort:date", 1).hits.map((h) => h.page.rel),
+    ["20260320_a.mdk"],
+  );
+});
+
+test("sorted by date, a page keeps its best sections together", () => {
+  // two pages of the same day and time, each with more sections than are listed; the best one comes last
+  const time = new Date("2026-05-01T12:00:00Z");
+  for (const name of ["20260501_x.md", "20260501_y.md"]) {
+    const parts = Array.from({ length: 5 }, (_, i) => `## Part ${i}\n\nsprocket ${"filler ".repeat(20)}\n`);
+    const file = write(path.join(vault, name), `${parts.join("\n")}\n## Sprocket\n\nsprocket\n`);
+    fs.utimesSync(file, time, time);
+  }
+  const { hits, capped } = find("sprocket sort:date");
+  assert.deepEqual(
+    hits.map((h) => h.page.rel),
+    [...Array(PER_PAGE).fill("20260501_x.md"), ...Array(PER_PAGE).fill("20260501_y.md")],
+  );
+  assert.deepEqual(hits[0].section.heading, ["Sprocket"]);
+  assert.ok(capped);
 });
 
 // ---------------------------------------------------------------- the cache

@@ -236,6 +236,7 @@ export function formatJson(
 export function apiResult(result: Result<Doc>, q: Query): unknown {
   return {
     terms: q.terms,
+    sort: q.sort,
     sections: result.sections,
     pages: result.pages,
     capped: result.capped,
