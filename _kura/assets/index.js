@@ -1,7 +1,7 @@
 // The kura index. DATA (roots → folders → files) becomes a folder tree on the left and files on the right.
 // Choosing a folder changes the URL to <base><root>/<dir>/ without a reload. Search and filters live in
-// ?q=, ?type= and one ?tag= per selected tag.
-// With words in the search box, the right side lists the matching sections instead, best first: the server ranks
+// ?q=, ?type= and one ?tag= per selected tag, the order of the results in ?sort=.
+// With words in the search box, the right side lists the matching sections instead: the server finds and ranks
 // them (/_kura/api/search), or in a static build rank.js does it here, on _kura/sections.json.
 // TEXT holds the UI strings (text.ts). SITE says where the site starts (base) and whether
 // it was written by kura build (static). Each file carries its own href.
@@ -12,9 +12,17 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const fmt = (key, values = {}) => TEXT[key].replace(/\{(\w+)\}/g, (_, k) => values[k]);
 const files = (n) => fmt(n === 1 ? "files_one" : "files_many", { n });
 const plural = (key, n) => fmt(n === 1 ? `${key}_one` : `${key}_many`, { n });
-const foundText = (r) => fmt(r.results.length < r.sections ? "found_top" : "found", {
-  shown: r.results.length, sections: plural("sections", r.sections), pages: plural("pages", r.pages),
-}) + (r.capped ? ` · ${fmt("per_page", { n: r.perPage ?? 3 })}` : "");
+// The sections with every word, then the pages that are only close in meaning (with the semantic plugin).
+const foundText = (r) => {
+  const shown = r.results.filter((h) => !h.close).length;
+  const parts = [fmt(shown < r.sections ? "found_top" : "found", {
+    shown, sections: plural("sections", r.sections), pages: plural("pages", r.pages),
+  })];
+  if (r.close && !r.sections) parts.pop();
+  if (r.capped) parts.push(fmt("per_page", { n: r.perPage ?? 3 }));
+  if (r.close) parts.push(fmt("found_close", { n: r.close }));
+  return parts.join(" · ");
+};
 const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
 const focusHref = (key) => SITE.base + (key ? enc(key) + "/" : "");
 const size = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
@@ -27,9 +35,10 @@ const VIEWABLE = new Set(["svg", "png", "jpg", "jpeg", "gif", "webp", "pdf", "tx
 const FOLDERS = DATA.roots.flatMap((r) =>
   r.folders.map((f) => ({ root: r.name, dir: f.dir, key: f.dir ? `${r.name}/${f.dir}` : r.name, pages: f.pages, others: f.others })));
 
-const state = { focus: "", q: "", type: "", tags: [] };
+const SORTS = ["relevance", "date", "date-asc", "title"]; // as in rank.js
+const state = { focus: "", q: "", type: "", tags: [], sort: "" }; // sort: the order chosen on the page, if any
 const PAGE = 50; // sections asked for at a time
-let found = null; // the last search: { terms, sections, pages, results } or { error }
+let found = null; // the last search: { terms, sort, sections, pages, results } or { error }
 let limit = PAGE;
 let selected = 0; // the result Enter opens
 let seq = 0;
@@ -43,12 +52,14 @@ function readLocation() {
   const p = new URLSearchParams(location.search);
   for (const k of ["q", "type"]) state[k] = p.get(k) || "";
   state.tags = [...new Set(p.getAll("tag").filter(Boolean))];
+  state.sort = SORTS.includes(p.get("sort")) ? p.get("sort") : "";
 }
 
 function urlFor(focus) {
   const p = new URLSearchParams();
   for (const k of ["q", "type"]) if (state[k]) p.set(k, state[k]);
   for (const tag of state.tags) p.append("tag", tag);
+  if (state.sort) p.set("sort", state.sort);
   const qs = p.toString();
   return focusHref(focus) + (qs ? `?${qs}` : "");
 }
@@ -66,13 +77,16 @@ const otherMatch = (o) => searching()
   ? words().length > 0 && words().every((w) => o.name.toLowerCase().includes(w))
   : !narrowed();
 
-/** The search box with the type, the tags and the folder chosen on the page, in the syntax of kura search. */
+/** The search box with the type, the tags, the folder and the order chosen on the page, in the syntax of kura search. */
 function query() {
   const quoted = (v) => (/[\s"]/.test(v) ? `"${v.replace(/"/g, "")}"` : v);
-  const parts = [state.q.trim()];
+  const q = state.q.trim();
+  const open = q.split('"').length % 2 === 0; // a phrase still being typed must not swallow what follows
+  const parts = [open ? `${q}"` : q];
   if (state.type) parts.push(`type:${quoted(state.type)}`);
   for (const tag of state.tags) parts.push(`tag:${quoted(tag)}`);
   if (state.focus) parts.push(`in:${quoted(state.focus)}`);
+  if (state.sort) parts.push(`sort:${state.sort}`); // last, so it counts more than a sort: in the box
   return parts.join(" ");
 }
 
@@ -165,6 +179,12 @@ function renderFilters() {
   $("#clear").hidden = !narrowed();
 }
 
+// The order of the results: the one chosen here, or a sort: in the search box.
+function renderSort() {
+  $(".sort").hidden = !searching();
+  $("#sort").value = state.sort || found?.sort || SORTS[0];
+}
+
 function chips(p) {
   return (p.type ? filterButton("type", p.type, hl(p.type), `badge type-${esc(p.type)}`) : "") +
     p.tags.map((t) => filterButton("tag", t, "#" + hl(t))).join("");
@@ -222,7 +242,15 @@ function renderSections() {
   return [shown, total];
 }
 
-// The matching sections, best first: the title and headings link to the section.
+/** The results with the sections of one page together, at the place of the first one. */
+function byPage(results) {
+  const pages = new Map();
+  for (const h of results) pages.set(h.path, [...(pages.get(h.path) ?? []), h]);
+  return [...pages.values()].flat();
+}
+
+// The matching sections. A page with one shows it as title › headings; a page with more shows its title, date and
+// tags once, with the sections below. Every .hit is a section, in the order of found.results (see select).
 function renderResults() {
   if (!found) {
     $("#sections").innerHTML = `<div class="empty">${esc(TEXT.searching)}</div>`;
@@ -232,13 +260,33 @@ function renderResults() {
     $("#sections").innerHTML = `<div class="warn">${esc(found.error)}</div>`;
     return;
   }
-  const items = found.results.map((h, i) => `
-    <li class="hit${i === selected ? " selected" : ""}" data-index="${i}">
-      <a class="hit-title" href="${esc(h.href)}">${hl(h.title)}${h.heading.map((x) => `<span class="sep">›</span>${hl(x)}`).join("")}</a><span class="kind kind-${esc(h.kind)}">${esc(h.kind)}</span>
-      <div class="hit-meta"><span class="date">${esc(h.date)}</span><span class="path">${hl(h.path)}</span>${chips(h)}</div>
-      ${h.snippet ? `<div class="snippet">${hl(h.snippet)}</div>` : ""}
-    </li>`).join("");
-  const more = found.sections > found.results.length && found.results.length >= limit
+  const link = (cls, href, names) =>
+    `<a class="${cls}" href="${esc(href)}">${names.map((x) => hl(x)).join('<span class="sep">›</span>')}</a>`;
+  const kind = (h) => `<span class="kind kind-${esc(h.kind)}">${esc(h.kind)}</span>`;
+  const close = (h) => h.close ? `<span class="close" title="${esc(TEXT.close_title)}">${esc(TEXT.close)}</span>` : "";
+  const meta = (h) => `<div class="hit-meta"><span class="date">${esc(h.date)}</span>${close(h)}<span class="path">${hl(h.path)}</span>${chips(h)}</div>`;
+  const hit = (i, head) => `
+    <li class="hit${i === selected ? " selected" : ""}">
+      ${head}
+      ${found.results[i].snippet ? `<div class="snippet">${hl(found.results[i].snippet)}</div>` : ""}
+    </li>`;
+  let items = "";
+  for (let i = 0; i < found.results.length;) {
+    const h = found.results[i];
+    let end = i + 1;
+    while (found.results[end]?.path === h.path) end++;
+    if (end === i + 1) {
+      items += hit(i++, link("hit-title", h.href, [h.title, ...h.heading]) + kind(h) + meta(h));
+      continue;
+    }
+    items += `<li class="hit-page">${link("hit-title", h.href.split("#")[0], [h.title])}${kind(h)}${meta(h)}<ol>`;
+    for (; i < end; i++) {
+      const { href, title, heading } = found.results[i];
+      items += hit(i, link("hit-section", href, heading.length ? heading : [title])); // no heading: the top of the page
+    }
+    items += "</ol></li>";
+  }
+  const more = found.sections + (found.close ?? 0) > found.results.length && found.results.length >= limit
     ? `<button class="more" data-more="1">${esc(TEXT.show_more)}</button>` : "";
   const others = FOLDERS.filter(inFocus).flatMap((f) => f.others.filter(otherMatch).map((o) => [f, o]));
   const rest = others.length ? `
@@ -263,6 +311,7 @@ function renderHead(count) {
 function render() {
   renderSide();
   renderFilters();
+  renderSort();
   if (searching()) {
     renderResults();
     renderHead(found && !found.error ? foundText(found) : "");
@@ -292,6 +341,7 @@ async function searchHere(q, n) {
   const r = rank.search(rank.isEmpty(parsed) ? [] : pages, parsed, n);
   return {
     terms: parsed.terms,
+    sort: parsed.sort,
     sections: r.sections,
     pages: r.pages,
     capped: r.capped,
@@ -315,8 +365,11 @@ async function runSearch() {
       result = await res.json();
     }
     if (mine !== seq) return; // a newer search is on its way
+    const chosen = selected > 0 ? found?.results?.[selected]?.href : null;
     found = result;
-    selected = Math.min(selected, Math.max(0, (found.results?.length ?? 1) - 1));
+    if (found.results) found.results = byPage(found.results);
+    // "Show more" can add sections above the chosen one: stay on it
+    if (chosen) selected = Math.max(0, found.results?.findIndex((h) => h.href === chosen) ?? 0);
     render();
   } catch (e) { console.error(e); }
 }
@@ -333,8 +386,10 @@ function select(i) {
 
 const input = $("#q");
 $("#clear").textContent = TEXT.clear_filters;
+$(".sort span").textContent = TEXT.sort;
+$("#sort").innerHTML = SORTS.map((s) => `<option value="${s}">${esc(TEXT[`sort_${s}`])}</option>`).join("");
 
-/** Search again after the folder or a filter changed (the search box itself waits a moment, see input). */
+/** Search again after the folder, a filter or the order changed (the search box itself waits a moment, see input). */
 function again() {
   if (!searching()) return;
   limit = PAGE;
@@ -379,6 +434,15 @@ document.addEventListener("click", (e) => {
   again();
 });
 
+const typedSort = (q) => (q.match(/(?:^|\s)sort:\S*/gi) ?? []).join("");
+
+$("#sort").addEventListener("change", (e) => {
+  // the default needs no ?sort=, unless it overrides a sort: in the box
+  state.sort = e.target.value === SORTS[0] && !typedSort(state.q) ? "" : e.target.value;
+  history.pushState(null, "", urlFor(state.focus));
+  again();
+});
+
 window.addEventListener("popstate", () => {
   const before = query();
   readLocation();
@@ -392,6 +456,8 @@ window.addEventListener("popstate", () => {
 
 input.addEventListener("input", () => {
   const was = searching();
+  // a sort: typed now counts more than the order chosen before
+  if (typedSort(input.value) && typedSort(input.value) !== typedSort(state.q)) state.sort = "";
   state.q = input.value;
   history.replaceState(null, "", urlFor(state.focus));
   if (!searching()) found = null;
