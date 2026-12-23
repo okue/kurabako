@@ -259,8 +259,17 @@ test("the server searches by meaning once the pages are prepared", async () => {
       ["vault/ferry-trial.mdk", true],
       ["vault/words.mdk", false],
     ]);
+    // the score, and how much of it is for the meaning: all of it on a close page, the rest is for the words
+    for (const r of found.results) {
+      assert.ok(r.close ? r.score === r.meaning : r.score > r.meaning, JSON.stringify(r));
+      assert.ok(r.meaning > 0);
+    }
+    assert.equal((await ask("in:vault")).results[0].score, 0); // only filters
     semantic.plugin.installed = () => false;
-    assert.equal((await ask("ferry experiment compare")).close, 0);
+    const words = await ask("ferry experiment compare");
+    assert.equal(words.close, 0);
+    assert.ok(words.results[0].score > 0);
+    assert.equal(words.results[0].meaning, undefined);
   } finally {
     await server.close();
   }

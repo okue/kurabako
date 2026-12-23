@@ -47,7 +47,10 @@ export interface Query {
 export interface Hit<P extends RankPage> {
   page: P;
   section: RankSection;
+  /** What best first goes by: how well the words match, or with closeness, meaning and words together. */
   score: number;
+  /** The part of the score that is for the meaning, with closeness. */
+  meaning?: number;
   snippet: string;
   /** Listed because the page is close to the query in meaning: it does not have every word. */
   close?: boolean;

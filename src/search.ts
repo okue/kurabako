@@ -259,6 +259,8 @@ export function apiResult(result: Result<Doc>, q: Query): unknown {
       date: h.page.date,
       type: h.page.type,
       tags: h.page.tags,
+      score: Math.round(h.score * 1000) / 1000,
+      ...(h.meaning === undefined ? {} : { meaning: Math.round(h.meaning * 1000) / 1000 }),
       close: Boolean(h.close),
       snippet: h.snippet,
     })),

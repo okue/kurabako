@@ -111,7 +111,8 @@ demo/reports/2026-12/20261212_cache-comparison.mdk:32-38  Cache options for the 
 
 - **One list, ranked by both.** A page's place comes from how close it is in meaning, plus how well its words match.
   Pages with every word are always listed. Up to ten others are, marked `close` (`"close": true` in `--json`), if they
-  are close enough. With `sort:`, they come last.
+  are close enough. With `sort:`, they come last. The index page shows the score of each result, and its two parts when
+  you point at it.
 - **What you spell out still holds.** Filters, `-word`, `"phrases"`, numbers and identifiers (`ABC-123`, `useHook`) must
   be on the page as written.
 - **It stays on your machine.** Only the install uses the network: it gets
