@@ -260,13 +260,13 @@ function renderResults() {
     $("#sections").innerHTML = `<div class="warn">${esc(found.error)}</div>`;
     return;
   }
-  // What the results are ranked by. With the semantic plugin, the tooltip shows its two parts.
+  // What the results are ranked by, with its two parts below when there is the semantic plugin.
   const score = (h) => {
     if (!h.score) return ""; // only filters: nothing to match
     const all = h.score.toFixed(2);
     const meaning = h.meaning?.toFixed(2);
-    const title = meaning ? fmt("score_title", { meaning, words: (all - meaning).toFixed(2) }) : TEXT.score_title_words;
-    return `<span class="score" title="${esc(title)}">${all}</span>`;
+    if (!meaning) return `<span class="score" title="${esc(TEXT.score_title_words)}">${all}</span>`;
+    return `<span class="score">${all}<small>${esc(fmt("score_title", { meaning, words: (all - meaning).toFixed(2) }))}</small></span>`;
   };
   const link = (cls, href, names) =>
     `<a class="${cls}" href="${esc(href)}">${names.map((x) => hl(x)).join('<span class="sep">›</span>')}</a>`;

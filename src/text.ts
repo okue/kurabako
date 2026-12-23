@@ -32,7 +32,7 @@ export const TEXT: Record<string, string> = {
   found: "{sections} in {pages}",
   found_top: "Top {shown} of {sections} in {pages}",
   per_page: "{n} at most from one page",
-  score_title: "How well it fits: {meaning} for its meaning + {words} for its words",
+  score_title: "meaning {meaning} + words {words}",
   score_title_words: "How well its words match. Compare it only with the other results of this search",
   close: "close in meaning",
   close_title: "This page does not have every word, but says something close to them",
