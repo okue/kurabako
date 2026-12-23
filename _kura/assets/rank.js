@@ -271,7 +271,7 @@ function closePages(closest, q) {
     if (!q.exact.every(has)) continue;
     const { body } = fieldsOf(section);
     const shown = q.terms.find((t) => body.find(t) >= 0) ?? null;
-    hits.push({ page, section, score, snippet: snippet(body, shown), close: true });
+    hits.push({ page, section, score, meaning: score, snippet: snippet(body, shown), close: true });
   }
   return hits;
 }
@@ -362,7 +362,10 @@ export function search(pages, q, limit = 10, closeness = null) {
       if (c) closest.set(page, c);
     }
     const top = ranked.reduce((max, h) => Math.max(max, h.score), 0) || 1;
-    for (const h of ranked) h.score = (closest.get(h.page)?.score ?? 0) + (CLOSE.words * h.score) / top;
+    for (const h of ranked) {
+      h.meaning = closest.get(h.page)?.score ?? 0;
+      h.score = h.meaning + (CLOSE.words * h.score) / top;
+    }
     for (const h of ranked) closest.delete(h.page); // it is listed for its words
     close = closePages(closest, q);
   }

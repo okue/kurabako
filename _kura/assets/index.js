@@ -260,6 +260,14 @@ function renderResults() {
     $("#sections").innerHTML = `<div class="warn">${esc(found.error)}</div>`;
     return;
   }
+  // What the results are ranked by, with its two parts below when there is the semantic plugin.
+  const score = (h) => {
+    if (!h.score) return ""; // only filters: nothing to match
+    const all = h.score.toFixed(2);
+    const meaning = h.meaning?.toFixed(2);
+    if (!meaning) return `<span class="score" title="${esc(TEXT.score_title_words)}">${all}</span>`;
+    return `<span class="score">${all}<small>${esc(fmt("score_title", { meaning, words: (all - meaning).toFixed(2) }))}</small></span>`;
+  };
   const link = (cls, href, names) =>
     `<a class="${cls}" href="${esc(href)}">${names.map((x) => hl(x)).join('<span class="sep">›</span>')}</a>`;
   const kind = (h) => `<span class="kind kind-${esc(h.kind)}">${esc(h.kind)}</span>`;
@@ -267,7 +275,7 @@ function renderResults() {
   const meta = (h) => `<div class="hit-meta"><span class="date">${esc(h.date)}</span>${close(h)}<span class="path">${hl(h.path)}</span>${chips(h)}</div>`;
   const hit = (i, head) => `
     <li class="hit${i === selected ? " selected" : ""}">
-      ${head}
+      ${score(found.results[i])}${head}
       ${found.results[i].snippet ? `<div class="snippet">${hl(found.results[i].snippet)}</div>` : ""}
     </li>`;
   let items = "";
@@ -348,7 +356,7 @@ async function searchHere(q, n) {
     perPage: rank.PER_PAGE,
     results: r.hits.map((h) => ({
       path: h.page.path, href: h.page.href + rank.anchor(h.section), title: h.page.title, heading: h.section.heading,
-      kind: h.page.kind, date: h.page.date, type: h.page.type, tags: h.page.tags, snippet: h.snippet,
+      kind: h.page.kind, date: h.page.date, type: h.page.type, tags: h.page.tags, score: h.score, snippet: h.snippet,
     })),
   };
 }
@@ -386,7 +394,7 @@ function select(i) {
 
 const input = $("#q");
 $("#clear").textContent = TEXT.clear_filters;
-$(".sort span").textContent = TEXT.sort;
+$(".sort .label").textContent = TEXT.sort;
 $("#sort").innerHTML = SORTS.map((s) => `<option value="${s}">${esc(TEXT[`sort_${s}`])}</option>`).join("");
 
 /** Search again after the folder, a filter or the order changed (the search box itself waits a moment, see input). */
