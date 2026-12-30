@@ -141,12 +141,23 @@ details.others .size { margin-left: 6px; font-size: 11.5px; }
 @media (max-width: 1180px) { .docwrap { grid-template-columns: minmax(0, 880px); } .toc { display: none; } }
 .toc { position: sticky; top: calc(var(--topbar-h) + 20px); align-self: start; max-height: calc(100vh - var(--topbar-h) - 40px);
   overflow: auto; font-size: 13px; border-left: 1px solid var(--border); padding-left: 14px; }
-.toc-title { font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.toc-title { display: flex; justify-content: space-between; align-items: center; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.toc-side { padding: 0 6px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.toc-side:hover { background: var(--bg2); color: var(--fg); }
+.toc-side::before { content: "←"; }
 .toc ul { list-style: none; margin: 0; padding: 0; }
 .toc li { margin: 3px 0; line-height: 1.45; }
 .toc li.lv3 { padding-left: 12px; font-size: 12.5px; }
 .toc a { color: var(--muted); }
 .toc a:hover { color: var(--accent); }
+/* The reader moved the contents to the left. The article keeps its column on pages without contents too */
+@media (width > 1180px) {
+  :root[data-toc="left"] .docwrap { grid-template-columns: 250px minmax(0, 880px); }
+  :root[data-toc="left"] .docwrap > article { grid-column: 2; }
+  :root[data-toc="left"] .toc { grid-column: 1; grid-row: 1; border-left: 0; padding-left: 0;
+    border-right: 1px solid var(--border); padding-right: 14px; }
+  :root[data-toc="left"] .toc-side::before { content: "→"; }
+}
 .props { margin: -4px 0 24px; padding: 10px 14px; background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
 .props .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 2px; }
 .props .badge { margin-right: 6px; }

@@ -6,6 +6,10 @@
 <title>Getting started with kura - kura</title>
 <link rel="icon" href="/kurabako/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/kurabako/_kura/assets/style.css">
+<script>
+// The side the reader chose for the contents, set before the page is drawn. .mdk pages use the same key (mdk.html)
+try { document.documentElement.dataset.toc = localStorage.getItem("kura-toc") ?? ""; } catch {}
+</script>
 </head>
 <body class="doc">
 <header class="topbar">
@@ -39,13 +43,18 @@ kura serve --open
 <p>Run <code>kura service install</code> on macOS to keep kura running in the background.</p>
 </div>
 </article>
-  <nav class="toc"><div class="toc-title">Contents</div><ul><li class="lv2"><a href="#install">Install</a></li><li class="lv2"><a href="#how-a-request-flows">How a request flows</a></li></ul></nav>
+  <nav class="toc"><div class="toc-title">Contents<button type="button" class="toc-side" title="Move to the other side" aria-label="Move to the other side"></button></div><ul><li class="lv2"><a href="#install">Install</a></li><li class="lv2"><a href="#how-a-request-flows">How a request flows</a></li></ul></nav>
 </div>
 <section class="backlinks"><h2>Linked from</h2><ul><li><a href="/kurabako/notes/Writing%20notes%20with%20front%20matter.md.html">Writing notes with front matter</a></li></ul></section>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/styles/github.min.css" media="(prefers-color-scheme: light)"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/styles/github-dark.min.css" media="(prefers-color-scheme: dark)"><script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/highlight.min.js"></script><script>hljs.highlightAll()</script><script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";mermaid.initialize({startOnLoad: false, securityLevel: "loose", theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default"});await mermaid.run({querySelector: "pre.mermaid"});</script>
 <script>
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); location.href = "/kurabako/#search"; }
+});
+document.querySelector(".toc-side")?.addEventListener("click", () => {
+  const root = document.documentElement;
+  root.dataset.toc = root.dataset.toc === "left" ? "right" : "left";
+  try { localStorage.setItem("kura-toc", root.dataset.toc); } catch {}
 });
 </script>
 </body>

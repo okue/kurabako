@@ -6,6 +6,10 @@
 <title>Weekly review - kura</title>
 <link rel="icon" href="/kurabako/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/kurabako/_kura/assets/style.css">
+<script>
+// The side the reader chose for the contents, set before the page is drawn. .mdk pages use the same key (mdk.html)
+try { document.documentElement.dataset.toc = localStorage.getItem("kura-toc") ?? ""; } catch {}
+</script>
 </head>
 <body class="doc">
 <header class="topbar">
@@ -34,6 +38,11 @@
 <script>
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); location.href = "/kurabako/#search"; }
+});
+document.querySelector(".toc-side")?.addEventListener("click", () => {
+  const root = document.documentElement;
+  root.dataset.toc = root.dataset.toc === "left" ? "right" : "left";
+  try { localStorage.setItem("kura-toc", root.dataset.toc); } catch {}
 });
 </script>
 </body>
