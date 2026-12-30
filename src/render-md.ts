@@ -238,7 +238,9 @@ export function page(file: string, rel: string, root: Root, cfg: Config, byName?
           `<li class="lv${level}"><a href="#${escapeHtml(anchor)}">${escapeHtml(label)}</a></li>`,
       )
       .join("");
-    tocHtml = `<nav class="toc"><div class="toc-title">${t("toc")}</div><ul>${items}</ul></nav>`;
+    const side = t("toc_side");
+    const button = `<button type="button" class="toc-side" title="${side}" aria-label="${side}"></button>`;
+    tocHtml = `<nav class="toc"><div class="toc-title">${t("toc")}${button}</div><ul>${items}</ul></nav>`;
   }
 
   let backHtml = "";

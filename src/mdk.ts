@@ -126,6 +126,7 @@ export const MESSAGES: Record<string, (v: Values) => string> = {
   embed_missing: (v) => `--embed: ${v.url} cannot be embedded (file not found)`,
   embed_type: (v) => `--embed: ${v.url} cannot be embedded (unsupported type)`,
   toc: () => "Contents",
+  toc_side: () => "Move to the other side",
   details: () => "Details",
 };
 
@@ -363,7 +364,10 @@ function buildToc(headings: Heading[]): string {
     return `<li>${link(h)}${sub ? `<ul>${sub}</ul>` : ""}</li>`;
   });
   const label = msg("toc");
-  return `<nav class="toc" aria-label="${label}"><p class="toc-title">${label}</p><ul>${items.join("")}</ul></nav>`;
+  const side = msg("toc_side");
+  // The arrow of the button comes from the CSS, so it is not part of the text of an exported page
+  const button = `<button type="button" class="toc-side" title="${side}" aria-label="${side}"></button>`;
+  return `<nav class="toc" aria-label="${label}"><p class="toc-title">${label}${button}</p><ul>${items.join("")}</ul></nav>`;
 }
 
 /** A markdown-it for .mdk, and the links it refused while parsing. */

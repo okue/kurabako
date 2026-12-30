@@ -83,6 +83,14 @@ siteTest(".md pages rewrite file:// links", async (site) => {
   assert.ok(body.includes(`/_kura/local?p=${quote(path.join(site.outside, "linked.html"))}`));
 });
 
+siteTest("the contents of an .md page have a button that moves them", async (site) => {
+  write(path.join(site.vault, "Notes", "two.md"), "# Two\n\n## One\n\n## Other\n");
+  const [, body] = await text(site, url("vault", "Notes", "two.md"));
+  assert.ok(/<nav class="toc">.*<button type="button" class="toc-side"[^>]*><\/button>/.test(body));
+  const [, short] = await text(site, url("vault", "Notes", "Hooks basics.md"));
+  assert.ok(!short.includes('<button type="button" class="toc-side"')); // no contents, no button
+});
+
 siteTest("raw source", async (site) => {
   let res = await get(site, `${url("vault", "Notes", "Hooks basics.md")}?raw=1`);
   assert.equal(res.status, 200);

@@ -142,6 +142,8 @@ a coding agent wrote last week — and browse all of them in one folder tree.
   build (`kura build`) searches the same way in the browser.
 - **Filters.** Buttons for the `type` and `tags` front matter keys. Select multiple tags to match all of them. Use
   Back to undo the last filter change.
+- **Contents on either side.** The arrow at the top of a page's table of contents moves it to the left or the right.
+  The browser remembers the side for all `.md` and `.mdk` pages; exported reports have the arrow too.
 - **Nothing to build.** Pages render on request, so a saved file shows up on reload. The config reloads by itself too.
 
 To keep a list of folders, write a config file and run `kura serve` with no folders:

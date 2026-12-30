@@ -100,7 +100,10 @@ test("embed media", () => {
 
 test("a table of contents needs four h2", () => {
   assert.ok(!render("## a\n## b\n## c\n")[0].includes('<nav class="toc"'));
-  assert.ok(render("## a\n## b\n## c\n## d\n")[0].includes('<nav class="toc"'));
+  const [page] = render("## a\n## b\n## c\n## d\n");
+  assert.ok(page.includes('<nav class="toc"'));
+  // the button that moves it to the other side has no text, so an exported page has none more to search
+  assert.ok(/<button type="button" class="toc-side"[^>]*><\/button>/.test(page));
 });
 
 test("CRLF files render like LF files", () => {

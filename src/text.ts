@@ -41,6 +41,7 @@ export const TEXT: Record<string, string> = {
   search_link: "Search ⌘K",
   source: "Source",
   toc: "Contents",
+  toc_side: "Move to the other side",
   backlinks: "Linked from",
   sources: "Sources ({n})",
   created: "Created",
