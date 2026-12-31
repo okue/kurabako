@@ -1,6 +1,6 @@
 // The kura index. DATA (roots → folders → files) becomes a folder tree on the left and files on the right.
 // Choosing a folder changes the URL to <base><root>/<dir>/ without a reload. Search and filters live in
-// ?q=, ?type= and one ?tag= per selected tag, the order of the results in ?sort=.
+// ?q=, ?type= and one ?tag= per selected tag, the order of the files or the results in ?sort=.
 // With words in the search box, the right side lists the matching sections instead: the server finds and ranks
 // them (/_kura/api/search), or in a static build rank.js does it here, on _kura/sections.json.
 // TEXT holds the UI strings (text.ts). SITE says where the site starts (base) and whether
@@ -35,7 +35,7 @@ const VIEWABLE = new Set(["svg", "png", "jpg", "jpeg", "gif", "webp", "pdf", "tx
 const FOLDERS = DATA.roots.flatMap((r) =>
   r.folders.map((f) => ({ root: r.name, dir: f.dir, key: f.dir ? `${r.name}/${f.dir}` : r.name, pages: f.pages, others: f.others })));
 
-const SORTS = ["relevance", "date", "date-asc", "title"]; // as in rank.js
+const SORTS = ["relevance", "created", "created-asc", "updated", "updated-asc", "title"]; // as in rank.js
 const state = { focus: "", q: "", type: "", tags: [], sort: "" }; // sort: the order chosen on the page, if any
 const PAGE = 50; // sections asked for at a time
 let found = null; // the last search: { terms, sort, sections, pages, results } or { error }
@@ -63,6 +63,20 @@ function urlFor(focus) {
   const qs = p.toString();
   return focusHref(focus) + (qs ? `?${qs}` : "");
 }
+
+// ---------------------------------------------------------------- the order of the files
+
+const newestBy = (day) => (a, b) => (a[day] === b[day] ? b.mtime - a.mtime : a[day] < b[day] ? 1 : -1);
+const titles = new Intl.Collator(undefined, { numeric: true });
+const ORDERS = {
+  created: newestBy("created"), // the order the files come in
+  "created-asc": (a, b) => newestBy("created")(b, a),
+  updated: newestBy("updated"),
+  "updated-asc": (a, b) => newestBy("updated")(b, a),
+  title: (a, b) => titles.compare(a.title, b.title) || newestBy("created")(a, b),
+};
+/** The order of the files in a folder. Best match is for search results only. */
+const fileSort = () => (state.sort in ORDERS ? state.sort : "created");
 
 // ---------------------------------------------------------------- filtering
 
@@ -179,10 +193,20 @@ function renderFilters() {
   $("#clear").hidden = !narrowed();
 }
 
-// The order of the results: the one chosen here, or a sort: in the search box.
+// The order of the files, or of the results: the one chosen here, or a sort: in the search box.
+const sorts = () => (searching() ? SORTS : Object.keys(ORDERS));
 function renderSort() {
-  $(".sort").hidden = !searching();
-  $("#sort").value = state.sort || found?.sort || SORTS[0];
+  const select = $("#sort");
+  if (select.options.length !== sorts().length) {
+    select.innerHTML = sorts().map((s) => `<option value="${s}">${esc(TEXT[`sort_${s}`])}</option>`).join("");
+  }
+  select.value = searching() ? state.sort || found?.sort || SORTS[0] : fileSort();
+}
+
+/** The day a page was written, and the day it changed (marked ↻ in style.css) if that is another one. */
+function dates(p) {
+  const day = (key) => `<span class="${key}" title="${esc(TEXT[key])} ${esc(p[key])}">${esc(p[key])}</span>`;
+  return day("created") + (p.updated === p.created ? "" : day("updated"));
 }
 
 function chips(p) {
@@ -191,15 +215,16 @@ function chips(p) {
 }
 
 function section(f, pages, others, heading = true) {
+  const day = fileSort().replace("-asc", ""); // a thicker line between days, when the files are in their order
   let prev = null;
   const rows = pages.map((p) => {
-    const newday = prev !== null && prev !== p.date;
-    prev = p.date;
+    const newday = day !== "title" && prev !== null && prev !== p[day];
+    prev = p[day];
     const stem = p.name.replace(/\.[^.]+$/, "");
     const fname = p.title !== stem && p.title !== p.name ? `<div class="fname">${hl(p.name)}</div>` : "";
     return `
       <tr class="${newday ? "newday" : ""}">
-        <td class="date">${esc(p.date)}</td>
+        <td class="date">${dates(p)}</td>
         <td><a class="title" href="${esc(p.href)}">${hl(p.title)}</a><span class="kind kind-${esc(p.kind)}">${esc(p.kind)}</span>${fname}</td>
         <td class="tags">${chips(p)}</td>
       </tr>`;
@@ -230,7 +255,7 @@ function renderSections() {
   for (const f of FOLDERS) {
     if (!inFocus(f)) continue;
     total += f.pages.length;
-    const pages = f.pages.filter(pageMatch);
+    const pages = f.pages.filter(pageMatch).sort(ORDERS[fileSort()]);
     const others = f.others.filter(otherMatch);
     shown += pages.length;
     if (pages.length || others.length) hits.push([f, pages, others]);
@@ -249,7 +274,7 @@ function byPage(results) {
   return [...pages.values()].flat();
 }
 
-// The matching sections. A page with one shows it as title › headings; a page with more shows its title, date and
+// The matching sections. A page with one shows it as title › headings; a page with more shows its title, dates and
 // tags once, with the sections below. Every .hit is a section, in the order of found.results (see select).
 function renderResults() {
   if (!found) {
@@ -272,7 +297,7 @@ function renderResults() {
     `<a class="${cls}" href="${esc(href)}">${names.map((x) => hl(x)).join('<span class="sep">›</span>')}</a>`;
   const kind = (h) => `<span class="kind kind-${esc(h.kind)}">${esc(h.kind)}</span>`;
   const close = (h) => h.close ? `<span class="close" title="${esc(TEXT.close_title)}">${esc(TEXT.close)}</span>` : "";
-  const meta = (h) => `<div class="hit-meta"><span class="date">${esc(h.date)}</span>${close(h)}<span class="path">${hl(h.path)}</span>${chips(h)}</div>`;
+  const meta = (h) => `<div class="hit-meta"><span class="date">${dates(h)}</span>${close(h)}<span class="path">${hl(h.path)}</span>${chips(h)}</div>`;
   const hit = (i, head) => `
     <li class="hit${i === selected ? " selected" : ""}">
       ${score(found.results[i])}${head}
@@ -356,7 +381,8 @@ async function searchHere(q, n) {
     perPage: rank.PER_PAGE,
     results: r.hits.map((h) => ({
       path: h.page.path, href: h.page.href + rank.anchor(h.section), title: h.page.title, heading: h.section.heading,
-      kind: h.page.kind, date: h.page.date, type: h.page.type, tags: h.page.tags, score: h.score, snippet: h.snippet,
+      kind: h.page.kind, created: h.page.created, updated: h.page.updated, type: h.page.type, tags: h.page.tags,
+      score: h.score, snippet: h.snippet,
     })),
   };
 }
@@ -395,7 +421,6 @@ function select(i) {
 const input = $("#q");
 $("#clear").textContent = TEXT.clear_filters;
 $(".sort .label").textContent = TEXT.sort;
-$("#sort").innerHTML = SORTS.map((s) => `<option value="${s}">${esc(TEXT[`sort_${s}`])}</option>`).join("");
 
 /** Search again after the folder, a filter or the order changed (the search box itself waits a moment, see input). */
 function again() {
@@ -446,8 +471,9 @@ const typedSort = (q) => (q.match(/(?:^|\s)sort:\S*/gi) ?? []).join("");
 
 $("#sort").addEventListener("change", (e) => {
   // the default needs no ?sort=, unless it overrides a sort: in the box
-  state.sort = e.target.value === SORTS[0] && !typedSort(state.q) ? "" : e.target.value;
+  state.sort = e.target.value === sorts()[0] && !typedSort(state.q) ? "" : e.target.value;
   history.pushState(null, "", urlFor(state.focus));
+  render();
   again();
 });
 

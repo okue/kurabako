@@ -237,10 +237,39 @@ function localDate(ms: number): string {
 export interface PageInfo {
   kind: "md" | "mdk" | "html";
   title: string;
-  date: string;
+  /** The day it was written, as YYYY-MM-DD. */
+  created: string;
+  /** The day it last changed, as YYYY-MM-DD: created if it never did. */
+  updated: string;
   mtime: number;
   type: string;
   tags: string[];
+}
+
+/**
+ * The days a page was written and last changed. What its name and front matter say counts more than the file's times.
+ *
+ * A static build does not use the time of the last change: it often runs on a fresh checkout, where that is the time
+ * of the checkout for every file.
+ */
+function pageDates(p: string, meta: Record<string, unknown>, st: fs.Stats): Pick<PageInfo, "created" | "updated"> {
+  const day = (key: string) => Array.from(asStr(meta[key])).slice(0, 10).join("");
+  const updated = day("updated");
+  let created = nameDate(path.basename(p)) || day("created") || day("date");
+  if (!created) {
+    // 0: the file system does not know when the file was made
+    created = localDate(st.birthtimeMs > 0 ? Math.min(st.birthtimeMs, st.mtimeMs) : st.mtimeMs);
+    if (updated && updated < created) created = updated;
+  }
+  if (updated) return { created, updated };
+  const changed = localDate(st.mtimeMs);
+  const later = changed > created && !urls.site().static;
+  return { created, updated: later ? changed : created };
+}
+
+/** The dates of a page in text output: the day it was written, and the day it changed if that is another one. */
+export function datesText(p: Pick<PageInfo, "created" | "updated">): string {
+  return p.updated === p.created ? p.created : `${p.created} (updated ${p.updated})`;
 }
 
 /** What the index shows for one md / mdk / html file. */
@@ -257,12 +286,10 @@ export function pageInfo(p: string): PageInfo {
     // Like Obsidian, a note's title is its file name. A report's title is its first heading.
     title = kind === "md" ? stem(p) : mdHeading(body) || stem(p);
   }
-  const key = ["updated", "date", "created"].find((k) => asStr(meta[k]));
-  const metaDate = key ? Array.from(asStr(meta[key])).slice(0, 10).join("") : "";
   return {
     kind,
     title,
-    date: nameDate(path.basename(p)) || metaDate || localDate(st.mtimeMs),
+    ...pageDates(p, meta, st),
     mtime: st.mtimeMs / 1000,
     type: asStr(meta.type),
     tags: asList(meta.tags),
@@ -298,7 +325,7 @@ export interface IndexRoot {
   folders: Folder[];
 }
 
-/** root → folders → files. Files in a folder are newest first. */
+/** root → folders → files. Files in a folder are newest first, by the day they were written. */
 export function buildIndex(cfg: Config): { roots: IndexRoot[] } {
   const roots: IndexRoot[] = [];
   for (const root of cfg.roots) {
@@ -331,7 +358,7 @@ export function buildIndex(cfg: Config): { roots: IndexRoot[] } {
       }
     }
     for (const f of folders.values()) {
-      f.pages.sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : b.mtime - a.mtime));
+      f.pages.sort((a, b) => (a.created !== b.created ? (a.created < b.created ? 1 : -1) : b.mtime - a.mtime));
     }
     entry.folders = [...folders.keys()].sort(byCodePoint).map((k) => folders.get(k) as Folder);
   }

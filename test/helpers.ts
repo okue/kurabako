@@ -31,6 +31,13 @@ export function write(file: string, content: string | Uint8Array): string {
   return file;
 }
 
+/** Say that a file was last changed at noon of a day (YYYY-MM-DD). */
+export function changedOn(file: string, day: string): string {
+  const time = new Date(`${day}T12:00:00`);
+  fs.utimesSync(file, time, time);
+  return file;
+}
+
 export const NOTE = `---
 type: tip
 tools: [claude-code]

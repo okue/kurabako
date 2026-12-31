@@ -13,7 +13,8 @@ import {
   pageInfo,
   splitFrontMatter,
 } from "../src/scan.ts";
-import { tmpDir, write } from "./helpers.ts";
+import * as urls from "../src/urls.ts";
+import { changedOn, tmpDir, write } from "./helpers.ts";
 
 const rels = (root: Root) => files(root).map(([, rel]) => rel);
 
@@ -43,11 +44,39 @@ test("page info", () => {
   const md = write(path.join(tmp, "Note.md"), "---\ntype: tip\ntools: kura\ncreated: 2026-01-02\n---\n# Heading\n");
   const info = pageInfo(md);
   // .md notes are titled by file name, like Obsidian
-  assert.deepEqual([info.kind, info.title, info.type, info.date], ["md", "Note", "tip", "2026-01-02"]);
+  assert.deepEqual([info.kind, info.title, info.type, info.created], ["md", "Note", "tip", "2026-01-02"]);
   const mdk = write(path.join(tmp, "20261201_r.mdk"), "---\ndate: 2026-12-09\n---\n\n# Title [x]{.ok}\n");
-  assert.deepEqual([pageInfo(mdk).kind, pageInfo(mdk).title, pageInfo(mdk).date], ["mdk", "Title x", "2026-12-01"]);
+  assert.deepEqual([pageInfo(mdk).kind, pageInfo(mdk).title, pageInfo(mdk).created], ["mdk", "Title x", "2026-12-01"]);
   const html = write(path.join(tmp, "page.html"), "<html><body><h1>From <b>h1</b></h1></body></html>");
   assert.equal(pageInfo(html).title, "From h1");
+});
+
+test("the days a page was written and last changed", () => {
+  const tmp = tmpDir();
+  const days = (name: string, front: string, changed: string) => {
+    const file = changedOn(write(path.join(tmp, name), front ? `---\n${front}\n---\nbody\n` : "body\n"), changed);
+    const { created, updated } = pageInfo(file);
+    return [created, updated];
+  };
+  // written: the name, then created, then date; changed: updated, then the time of the file
+  assert.deepEqual(days("20260105_a.md", "created: 2026-01-02", "2026-01-09"), ["2026-01-05", "2026-01-09"]);
+  assert.deepEqual(days("b.md", "created: 2026-01-02\ndate: 2026-01-03", "2026-01-09"), ["2026-01-02", "2026-01-09"]);
+  assert.deepEqual(days("c.mdk", "date: 2026-01-03\nupdated: 2026-01-04", "2026-01-09"), ["2026-01-03", "2026-01-04"]);
+  // never changed before it was written
+  assert.deepEqual(days("20260105_d.html", "", "2026-01-01"), ["2026-01-05", "2026-01-05"]);
+  assert.deepEqual(days("e.md", "updated: 2026-01-04", "2026-01-09"), ["2026-01-04", "2026-01-04"]);
+  // nothing but the file: made no later than it changed
+  assert.deepEqual(days("f.html", "", "2026-01-09"), ["2026-01-09", "2026-01-09"]);
+});
+
+test("a static build does not take the time of a checkout for a change", () => {
+  const tmp = tmpDir();
+  const plain = changedOn(write(path.join(tmp, "20260105_a.md"), "body\n"), "2026-01-09");
+  const said = changedOn(write(path.join(tmp, "20260105_b.md"), "---\nupdated: 2026-01-07\n---\n"), "2026-01-09");
+  urls.withSite({ base: "/", static: true }, () => {
+    assert.equal(pageInfo(plain).updated, "2026-01-05");
+    assert.equal(pageInfo(said).updated, "2026-01-07");
+  });
 });
 
 test("plain text drops Markdown syntax", () => {

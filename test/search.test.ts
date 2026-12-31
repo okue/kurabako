@@ -10,7 +10,7 @@ import { cacheDir, isEmpty, loadDocs, PER_PAGE, parseQuery, search } from "../sr
 import { htmlSections, pageSections } from "../src/sections.ts";
 import { tilde } from "../src/util.ts";
 import { capture } from "./cli-helpers.ts";
-import { tmpDir, write } from "./helpers.ts";
+import { changedOn, tmpDir, write } from "./helpers.ts";
 
 const REPORT = `---
 date: 2026-12-12
@@ -72,7 +72,7 @@ beforeEach(() => {
   process.env.XDG_CACHE_HOME = path.join(tmp, "cache"); // never the user's own cache
   process.env.KURA_CONFIG = path.join(tmp, "user-config.toml");
   vault = path.join(tmp, "vault");
-  write(path.join(vault, "reports", "20261212_cache.mdk"), REPORT);
+  changedOn(write(path.join(vault, "reports", "20261212_cache.mdk"), REPORT), "2026-12-12");
   write(path.join(vault, "notes", "Hook notes.md"), NOTE);
   write(path.join(vault, "research", "engines.html"), PAGE);
 });
@@ -145,10 +145,16 @@ test("query syntax", () => {
   assert.equal(q.after, "2026-12");
   assert.equal(q.before, "2027");
   assert.throws(() => parseQuery("after:yesterday"), /wants a date/);
+  const changed = parseQuery("updated-after:2026-12 updated-before:2027");
+  assert.deepEqual([changed.updatedAfter, changed.updatedBefore, changed.after], ["2026-12", "2027", ""]);
+  assert.ok(!isEmpty(changed));
+  assert.throws(() => parseQuery("updated-after:soon"), /updated-after: wants a date/);
   assert.equal(q.sort, "relevance");
-  assert.equal(parseQuery("cache sort:title sort:date").sort, "date"); // the last one counts
-  assert.throws(() => parseQuery("sort:size"), /sort: wants one of relevance, date, date-asc, title, not size/);
-  assert.ok(isEmpty(parseQuery("sort:date"))); // an order alone asks for nothing
+  assert.equal(parseQuery("cache sort:title sort:updated").sort, "updated"); // the last one counts
+  assert.equal(parseQuery("sort:date").sort, "created"); // its old name
+  assert.equal(parseQuery("sort:date-asc").sort, "created-asc");
+  assert.throws(() => parseQuery("sort:size"), /sort: wants one of relevance, created, .*, title, not size/);
+  assert.ok(isEmpty(parseQuery("sort:created"))); // an order alone asks for nothing
 });
 
 // ---------------------------------------------------------------- matching and ranking
@@ -200,24 +206,40 @@ test("one page fills at most PER_PAGE results", () => {
   assert.ok(result.capped);
 });
 
-test("sort: orders the results by date or title", () => {
+test("sort: orders the results by the day they were written or by title", () => {
   write(path.join(vault, "20260110_b.mdk"), "# Part 10\n\ngadget\n");
   write(path.join(vault, "20260320_a.mdk"), "# Part 9\n\ngadget gadget gadget gadget\n");
   write(path.join(vault, "20260205_c.mdk"), "# Gadget\n\ngadget\n");
   const names = (q: string) => find(q).hits.map((h) => h.page.rel);
   assert.equal(names("gadget")[0], "20260205_c.mdk"); // the title counts most
   assert.deepEqual(names("gadget sort:relevance"), names("gadget"));
-  assert.deepEqual(names("gadget sort:date"), ["20260320_a.mdk", "20260205_c.mdk", "20260110_b.mdk"]);
-  assert.deepEqual(names("gadget sort:date-asc"), ["20260110_b.mdk", "20260205_c.mdk", "20260320_a.mdk"]);
+  assert.deepEqual(names("gadget sort:created"), ["20260320_a.mdk", "20260205_c.mdk", "20260110_b.mdk"]);
+  assert.deepEqual(names("gadget sort:created-asc"), ["20260110_b.mdk", "20260205_c.mdk", "20260320_a.mdk"]);
   assert.deepEqual(names("gadget sort:title"), ["20260205_c.mdk", "20260320_a.mdk", "20260110_b.mdk"]); // 9 before 10
   // only filters: newest first, unless sort: says otherwise
   assert.deepEqual(names("before:2026-04"), ["20260320_a.mdk", "20260205_c.mdk", "20260110_b.mdk"]);
-  assert.deepEqual(names("before:2026-04 sort:date-asc"), ["20260110_b.mdk", "20260205_c.mdk", "20260320_a.mdk"]);
+  assert.deepEqual(names("before:2026-04 sort:created-asc"), ["20260110_b.mdk", "20260205_c.mdk", "20260320_a.mdk"]);
   // the limit cuts after sorting
   assert.deepEqual(
-    find("gadget sort:date", 1).hits.map((h) => h.page.rel),
+    find("gadget sort:created", 1).hits.map((h) => h.page.rel),
     ["20260320_a.mdk"],
   );
+});
+
+test("pages are sorted and filtered by the day they changed, apart from the day they were written", () => {
+  changedOn(write(path.join(vault, "20260110_a.md"), "gizmo\n"), "2026-03-01");
+  changedOn(write(path.join(vault, "20260120_b.md"), "gizmo\n"), "2026-01-20");
+  changedOn(write(path.join(vault, "20260130_c.md"), "gizmo\n"), "2026-02-01");
+  const names = (q: string) =>
+    find(q)
+      .hits.map((h) => h.page.rel.slice(9, 10))
+      .join("");
+  assert.equal(names("gizmo sort:created"), "cba");
+  assert.equal(names("gizmo sort:updated"), "acb");
+  assert.equal(names("gizmo sort:updated-asc"), "bca");
+  assert.equal(names("after:2026-02 gizmo"), "");
+  assert.equal(names("updated-after:2026-02 gizmo sort:updated"), "ac");
+  assert.equal(names("updated-before:2026-02 gizmo"), "b");
 });
 
 test("sorted by date, a page keeps its best sections together", () => {
@@ -228,7 +250,7 @@ test("sorted by date, a page keeps its best sections together", () => {
     const file = write(path.join(vault, name), `${parts.join("\n")}\n## Sprocket\n\nsprocket\n`);
     fs.utimesSync(file, time, time);
   }
-  const { hits, capped } = find("sprocket sort:date");
+  const { hits, capped } = find("sprocket sort:created");
   assert.deepEqual(
     hits.map((h) => h.page.rel),
     [...Array(PER_PAGE).fill("20260501_x.md"), ...Array(PER_PAGE).fill("20260501_y.md")],
@@ -274,6 +296,17 @@ test("kura search prints two lines a section and how to read one", async () => {
       "  2026-12-12 · The first requests miss the cache. Detail Still part of cold start.\n" +
       "1 of 1 section in 1 page. Read one: kura show PATH:LINES\n",
   );
+});
+
+test("kura search and kura show tell the day a page changed from the day it was written", async () => {
+  changedOn(path.join(vault, "reports", "20261212_cache.mdk"), "2026-12-20");
+  const [, out] = await kura("search", "cold", "start", "--config", config());
+  assert.match(out, /^ {2}2026-12-12 \(updated 2026-12-20\) · The first requests/m);
+  const [, json] = await kura("search", "cold", "start", "--json", "--config", config());
+  const [hit] = JSON.parse(json).results;
+  assert.deepEqual([hit.created, hit.updated], ["2026-12-12", "2026-12-20"]);
+  const [, outline] = await kura("show", "v/reports/20261212_cache.mdk", "--outline", "--config", config());
+  assert.match(outline, /^Cache options · mdk · 2026-12-12 \(updated 2026-12-20\) · 21 lines\n/);
 });
 
 test("kura search --json, --limit and nothing found", async () => {

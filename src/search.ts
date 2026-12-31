@@ -19,7 +19,7 @@ import {
   search,
 } from "../assets/rank.js";
 import type { Config, Root } from "./config.ts";
-import { cached, files, pageInfo, pageKind } from "./scan.ts";
+import { cached, datesText, files, pageInfo, pageKind } from "./scan.ts";
 import { type PageSections, pageSections } from "./sections.ts";
 import * as urls from "./urls.ts";
 import { expand, isDir, UserError } from "./util.ts";
@@ -40,13 +40,14 @@ export interface Doc extends PageSections {
 }
 
 /** Bump when pageSections() changes what it returns, so old cache files are read again. */
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 
 type Packed = [
   stamp: string,
   kind: PageSections["kind"],
   title: string,
-  date: string,
+  created: string,
+  updated: string,
   mtime: number,
   type: string,
   tags: string[],
@@ -55,14 +56,14 @@ type Packed = [
 ];
 
 function pack(stamp: string, d: PageSections): Packed {
-  const secs = d.sections.map((s) => [s.level, s.heading, s.id, s.start, s.end, s.text] as Packed[8][number]);
-  return [stamp, d.kind, d.title, d.date, d.mtime, d.type, d.tags, d.meta, secs];
+  const secs = d.sections.map((s) => [s.level, s.heading, s.id, s.start, s.end, s.text] as Packed[9][number]);
+  return [stamp, d.kind, d.title, d.created, d.updated, d.mtime, d.type, d.tags, d.meta, secs];
 }
 
 function unpack(p: Packed): PageSections {
-  const [, kind, title, date, mtime, type, tags, meta, secs] = p;
+  const [, kind, title, created, updated, mtime, type, tags, meta, secs] = p;
   const sections = secs.map(([level, heading, id, start, end, text]) => ({ level, heading, id, start, end, text }));
-  return { kind, title, date, mtime, type, tags, meta, sections };
+  return { kind, title, created, updated, mtime, type, tags, meta, sections };
 }
 
 export function cacheDir(): string {
@@ -194,12 +195,12 @@ function label(h: Hit<Doc>): string {
   return parts.length > LABEL_MAX ? `${parts.slice(0, LABEL_MAX - 1).join("")}…` : parts.join("");
 }
 
-/** Two lines a hit: where it is and its headings, then its date and a snippet. close: it lacks a word of the query. */
+/** Two lines a hit: where it is and its headings, then its dates and a snippet. close: it lacks a word of the query. */
 export function formatText(result: Result<Doc>, limit: number, prefixes: Map<Root, string>): string {
   const out: string[] = [];
   for (const h of result.hits) {
     out.push(`${where(h.page, prefixes)}:${h.section.start}-${h.section.end}  ${label(h)}`);
-    out.push(`  ${[h.page.date, h.close ? "close" : "", h.snippet].filter(Boolean).join(" · ")}`);
+    out.push(`  ${[datesText(h.page), h.close ? "close" : "", h.snippet].filter(Boolean).join(" · ")}`);
   }
   const shown = result.hits.length;
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -229,7 +230,8 @@ export function formatJson(
     heading: h.section.heading,
     ...(port === null ? {} : { url: `http://127.0.0.1:${port}${h.page.root.url(h.page.rel)}${anchor(h.section)}` }),
     kind: h.page.kind,
-    date: h.page.date,
+    created: h.page.created,
+    updated: h.page.updated,
     type: h.page.type,
     tags: h.page.tags,
     score: Math.round(h.score * 1000) / 1000,
@@ -256,7 +258,8 @@ export function apiResult(result: Result<Doc>, q: Query): unknown {
       title: h.page.title,
       heading: h.section.heading,
       kind: h.page.kind,
-      date: h.page.date,
+      created: h.page.created,
+      updated: h.page.updated,
       type: h.page.type,
       tags: h.page.tags,
       score: Math.round(h.score * 1000) / 1000,
@@ -276,7 +279,8 @@ export function staticIndex(cfg: Config): unknown[] {
     path: d.path,
     href: urls.url(d.path),
     title: d.title,
-    date: d.date,
+    created: d.created,
+    updated: d.updated,
     mtime: d.mtime,
     kind: d.kind,
     type: d.type,

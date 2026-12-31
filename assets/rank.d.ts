@@ -14,7 +14,9 @@ export interface RankPage {
   /** root/path, for in: and for matching words in the path. */
   path: string;
   title: string;
-  date: string;
+  /** The days it was written and last changed, as YYYY-MM-DD. */
+  created: string;
+  updated: string;
   mtime: number;
   type: string;
   tags: string[];
@@ -24,7 +26,7 @@ export interface RankPage {
   sections: RankSection[];
 }
 
-export type Sort = "relevance" | "date" | "date-asc" | "title";
+export type Sort = "relevance" | "created" | "created-asc" | "updated" | "updated-asc" | "title";
 
 export interface Query {
   terms: string[];
@@ -41,6 +43,8 @@ export interface Query {
   notWithin: string[];
   after: string;
   before: string;
+  updatedAfter: string;
+  updatedBefore: string;
   sort: Sort;
 }
 

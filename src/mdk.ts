@@ -2,7 +2,7 @@
 //
 // An .mdk file is GitHub-flavored Markdown plus a few extensions:
 //
-// - YAML front matter with `date` and `meta` (a short line under the title)
+// - YAML front matter with `date`, `updated` and `meta` (a short line under the title)
 // - Obsidian-style callouts: `> [!note] Title`, folded with `[!note]-`
 // - attribute spans in tables: `[text]{.bad}` colors a cell, `[A]{.key}` in the first cell bolds the row
 // - a fixed set of raw-HTML parts (badges, cards, pins, two columns, hand-drawn SVG, ...)
@@ -32,6 +32,7 @@ import {
 } from "./markdown.ts";
 import { asset } from "./pages.ts";
 import { loadYaml } from "./scan.ts";
+import { t } from "./text.ts";
 import {
   escapeHtml,
   isMapping,
@@ -479,7 +480,11 @@ export function renderText(text: string, embedBase: string | null = null): [stri
     meta = {};
   }
   const fields = meta as Record<string, unknown>;
-  const metaParts = truthy(fields.date) ? [escapeHtml(String(fields.date))] : [];
+  const written = truthy(fields.date) ? fields.date : fields.created;
+  const metaParts = truthy(written) ? [escapeHtml(String(written))] : [];
+  if (truthy(fields.updated) && String(fields.updated) !== String(written)) {
+    metaParts.push(`${t("updated")} ${escapeHtml(String(fields.updated))}`);
+  }
   if (truthy(fields.meta)) {
     const metaTokens = md.parseInline(String(fields.meta), {});
     checkHtml(metaTokens, classes, rep);

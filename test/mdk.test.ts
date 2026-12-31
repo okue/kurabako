@@ -113,3 +113,11 @@ test("CRLF files render like LF files", () => {
   fs.writeFileSync(path.join(tmp, "crlf.mdk"), lf.replaceAll("\n", "\r\n"));
   assert.equal(mdk.render(path.join(tmp, "crlf.mdk"))[0], mdk.render(path.join(tmp, "lf.mdk"))[0]);
 });
+
+test("the line under the title tells the day a report was revised from the day it was written", () => {
+  const line = (front: string) =>
+    /<p class="meta">(.*?)<\/p>/.exec(mdk.renderText(`---\n${front}\n---\n\n# T\n`)[0])?.[1];
+  assert.equal(line("date: 2026-12-16\nmeta: x"), "2026-12-16 / x");
+  assert.equal(line("date: 2026-12-16\nupdated: 2026-12-20\nmeta: x"), "2026-12-16 / Updated 2026-12-20 / x");
+  assert.equal(line("created: 2026-12-16\nupdated: 2026-12-16"), "2026-12-16");
+});

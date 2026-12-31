@@ -90,9 +90,10 @@ Paths are `ROOT/path` for the roots in the config (here a root named `demo`).
   half-width letters match alike.
 - **Ranked** with BM25: the title, headings, tags and path count more than the body. At most three sections of one
   page are listed.
-- **Filters**: `"a phrase"`, `-word`, `tag:x`, `type:x`, `in:folder` (or `in:root/folder`), `after:2026-12-01`, `before:2026-12-01`.
-- **Order**: best match first, or `sort:date` (newest first), `sort:date-asc` (oldest first), `sort:title`. The date is
-  the one in the file name, else in the front matter, else the day the file changed.
+- **Filters**: `"a phrase"`, `-word`, `tag:x`, `type:x`, `in:folder` (or `in:root/folder`), `after:2026-12-01`, `before:2026-12-01`
+  (the day a page was written), `updated-after:2026-12-01`, `updated-before:2026-12-01` (the day it last changed).
+- **Order**: best match first, or `sort:created`, `sort:updated` (newest first), `sort:created-asc`, `sort:updated-asc`
+  (oldest first), `sort:title`. [Where the two dates come from](#created-and-updated).
 - `--json` for programs, `-n N` for more results, `--root DIR` to search a folder that is not in the config.
   Pages are read once and kept in `~/.cache/kura/search`; later searches read only the files that changed.
 
@@ -138,8 +139,10 @@ a coding agent wrote last week — and browse all of them in one folder tree.
   callouts, mermaid, footnotes, backlinks), and `.html` files are served as they are.
 - **Search that jumps to the section.** Type in the search box and the matching sections are listed best first, those
   of one page together, with the words marked; a click opens the page at that heading. `/` or ⌘K goes to the box, ↑ ↓ choose and Enter opens.
-  The box takes the same words and filters as `kura search`, and a menu sorts the results by date or title. A static
+  The box takes the same words and filters as `kura search`, and a menu sorts the results by either date or title. A static
   build (`kura build`) searches the same way in the browser.
+- **Created and updated.** Each file shows the day it was written, and the day it changed (↻) if that is another
+  one. The Sort menu orders the files of each folder by either.
 - **Filters.** Buttons for the `type` and `tags` front matter keys. Select multiple tags to match all of them. Use
   Back to undo the last filter change.
 - **Contents on either side.** The arrow at the top of a page's table of contents moves it to the left or the right.
@@ -188,12 +191,22 @@ Folders given on the command line (`kura ~/a ~/b`) replace the roots of the conf
 
 ### What kura shows
 
-| File | Shown as | Title in the list | Date in the list |
-| --- | --- | --- | --- |
-| `.mdk` | a report (see above) | the `# heading` | `YYYYMMDD` / `YYYY-MM-DD` at the start of the name, else `updated` / `date` / `created` in the front matter, else the modification time |
-| `.md` | rendered Markdown | the file name (as in Obsidian) | the same |
-| `.html`, `.htm` | the file as is | `<title>`, else the first `<h1>` | the same |
-| anything else | the file as is, or a download | (listed under "Other files") | |
+| File | Shown as | Title in the list |
+| --- | --- | --- |
+| `.mdk` | a report (see above) | the `# heading` |
+| `.md` | rendered Markdown | the file name (as in Obsidian) |
+| `.html`, `.htm` | the file as is | `<title>`, else the first `<h1>` |
+| anything else | the file as is, or a download | (listed under "Other files") |
+
+#### Created and updated
+
+| Date | Taken from the first of these |
+| --- | --- |
+| created | `YYYYMMDD` / `YYYY-MM-DD` at the start of the name, `created` or `date` in the front matter, the day the file was made |
+| updated | `updated` in the front matter, the day the file last changed (never before created) |
+
+git does not keep the times of files: in a fresh clone, every file changed today. Write `updated` in the front matter
+where that matters. A static build (`kura build`) uses only that, as it often runs on a fresh checkout.
 
 Notes can link to local files outside the roots with `file://` links; kura serves those files, and only those.
 

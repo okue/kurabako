@@ -37,7 +37,7 @@ siteTest("the index groups files by folder", async (site) => {
   ); // no .git, no ignored Views
   const research = vault.folders[1];
   assert.deepEqual(
-    research.pages.map((p: Record<string, string>) => [p.name, p.kind, p.title, p.date]),
+    research.pages.map((p: Record<string, string>) => [p.name, p.kind, p.title, p.created]),
     [
       ["20261215_report.html", "html", "Report", "2026-12-15"],
       ["design.mdk", "mdk", "Design summary done", "2026-12-14"],
@@ -48,7 +48,7 @@ siteTest("the index groups files by folder", async (site) => {
     ["20261210_db.sqlite"],
   );
   const hooks = vault.folders[0].pages.find((p: { name: string }) => p.name === "Hooks basics.md");
-  assert.deepEqual([hooks.type, hooks.tags, hooks.date], ["tip", ["hooks"], "2026-12-01"]);
+  assert.deepEqual([hooks.type, hooks.tags, hooks.updated], ["tip", ["hooks"], "2026-12-01"]);
   assert.equal(gone.missing, true);
 });
 
@@ -199,7 +199,7 @@ siteTest("search finds sections in the body but not in scripts", async (site) =>
   assert.deepEqual((await json(site, "/_kura/api/search?q=")).results, []);
   assert.equal((await get(site, "/_kura/api/search?q=after:soon")).status, 400);
   assert.equal(found.sort, "relevance");
-  assert.equal((await json(site, "/_kura/api/search?q=zebra%20sort:date")).sort, "date");
+  assert.equal((await json(site, "/_kura/api/search?q=zebra%20sort:updated")).sort, "updated");
   assert.equal((await get(site, "/_kura/api/search?q=zebra%20sort:size")).status, 400);
 });
 

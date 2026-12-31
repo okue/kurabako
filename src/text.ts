@@ -22,8 +22,10 @@ export const TEXT: Record<string, string> = {
   show_more: "Show more",
   sort: "Sort",
   sort_relevance: "Best match",
-  sort_date: "Newest first",
-  "sort_date-asc": "Oldest first",
+  sort_created: "Created, newest first",
+  "sort_created-asc": "Created, oldest first",
+  sort_updated: "Updated, newest first",
+  "sort_updated-asc": "Updated, oldest first",
   sort_title: "Title",
   sections_one: "1 section",
   sections_many: "{n} sections",
@@ -37,6 +39,9 @@ export const TEXT: Record<string, string> = {
   close: "close in meaning",
   close_title: "This page does not have every word, but says something close to them",
   found_close: "{n} close in meaning",
+  // files and search results
+  created: "Created",
+  updated: "Updated",
   // .md pages
   search_link: "Search ⌘K",
   source: "Source",
@@ -44,8 +49,6 @@ export const TEXT: Record<string, string> = {
   toc_side: "Move to the other side",
   backlinks: "Linked from",
   sources: "Sources ({n})",
-  created: "Created",
-  updated: "Updated",
   note_missing: "Note not found",
   // .mdk pages
   mdk_errors_one: "This report breaks 1 rule.",

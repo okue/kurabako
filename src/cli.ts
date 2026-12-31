@@ -18,7 +18,7 @@ import {
   Settings,
 } from "./config.ts";
 import * as mdk from "./mdk.ts";
-import { pageKind } from "./scan.ts";
+import { datesText, pageKind } from "./scan.ts";
 import { formatJson, formatText, isEmpty, loadDocs, parseQuery, search } from "./search.ts";
 import { htmlSections, pageSections } from "./sections.ts";
 import * as semantic from "./semantic.ts";
@@ -134,10 +134,11 @@ const COMMANDS: Record<string, Command> = {
     help: "find sections of the pages in the roots",
     description:
       "Find the sections (h1 to h3) that contain every word, best first, two lines each: " +
-      "PATH:LINES with the headings, then the date and a snippet. " +
+      "PATH:LINES with the headings, then the dates and a snippet. " +
       'Query: words (an English word also matches words it starts), "a phrase", -word to leave out, ' +
-      "tag:x, type:x, in:folder, after:2026-12-01, before:2026-12-01. " +
-      "Order: sort:date (newest first), sort:date-asc, sort:title. " +
+      "tag:x, type:x, in:folder, after:2026-12-01, before:2026-12-01 (the day it was written), " +
+      "updated-after:2026-12-01, updated-before:2026-12-01. " +
+      "Order: sort:created or sort:updated (newest first), sort:created-asc, sort:updated-asc, sort:title. " +
       "With the semantic plugin (kura semantic install), pages that say it in other words are listed too, marked close. " +
       "Exits with 1 when nothing is listed.",
     positionals: [{ name: "query", nargs: "+", help: "words and filters" }],
@@ -686,7 +687,7 @@ function cmdShow(args: Args): number {
     if (!doc) throw new UserError(`${target}: only .md, .mdk and .html files have sections`);
     const raw = readText(found);
     const lines = raw.split("\n").length - (raw.endsWith("\n") ? 1 : 0);
-    say(`${doc.title} · ${doc.kind} · ${doc.date} · ${lines} lines`);
+    say(`${doc.title} · ${doc.kind} · ${datesText(doc)} · ${lines} lines`);
     for (const s of doc.sections) {
       if (start !== null && (s.end < start || s.start > (end as number))) continue;
       const name = s.heading.length

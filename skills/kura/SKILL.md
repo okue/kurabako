@@ -32,9 +32,9 @@ kura show PATH --outline            # the sections of one page, with their lines
 kura show PATH:21-48                # those lines; PATH:21 prints the section around line 21
 ```
 
-- Each hit is `PATH:START-END  Title › Heading`, then the date and a snippet. `kura show` takes PATH as printed (`root/path`, or `./path` with `--root`). HTML pages print as text.
-- Query: words (an English word also matches longer words it starts: `cach` finds `cache`), `"a phrase"`, `-word` to leave out, `tag:x`, `type:x`, `in:folder` (or `in:root/folder`), `after:2026-12-01`, `before:2026-12-01`.
-- Order: best match first. `sort:date` lists the newest first (when several reports cover a topic, the latest one usually counts), `sort:date-asc` the oldest first, `sort:title` by title.
+- Each hit is `PATH:START-END  Title › Heading`, then its dates and a snippet: `2026-12-09 (updated 2026-12-20)` is the day it was written and the day it last changed. `kura show` takes PATH as printed (`root/path`, or `./path` with `--root`). HTML pages print as text.
+- Query: words (an English word also matches longer words it starts: `cach` finds `cache`), `"a phrase"`, `-word` to leave out, `tag:x`, `type:x`, `in:folder` (or `in:root/folder`), `after:2026-12-01`, `before:2026-12-01` (the day it was written), `updated-after:2026-12-01`, `updated-before:2026-12-01` (the day it last changed).
+- Order: best match first. `sort:created` lists the newest first (when several reports cover a topic, the latest one usually counts), `sort:updated` the last changed first; `sort:created-asc` and `sort:updated-asc` turn them around, `sort:title` goes by title.
 - It searches the folders in kura's config; `--root DIR` searches a folder instead. `-n 20` lists more, `--json` adds file paths and URLs.
 - A hit marked `close` does not have every word: the page says something close to them in other words (only with `kura semantic install`). Read the section before you rely on it.
 - Exit code 1 means nothing was listed: try fewer or other words.
@@ -43,7 +43,8 @@ kura show PATH:21-48                # those lines; PATH:21 prints the section ar
 
 ```markdown
 ---
-date: 2026-12-09
+date: 2026-12-09      # the day it was written: keep it when you revise the report
+updated: 2026-12-20   # only once it is revised on a later day: the day of the last change
 meta: "Ticket: [ABC-123](https://example.com) / phase 1"   # a short line under the title
 ---
 
