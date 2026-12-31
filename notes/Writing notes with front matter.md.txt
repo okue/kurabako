@@ -13,7 +13,7 @@ kura reads a few front matter keys and turns them into filters on the index page
 | --- | --- | --- |
 | `type` | a colored badge | `howto`, `reference`, `concept`, `tip` |
 | `tags` | a `#tag` chip | `[writing]` |
-| `created` / `updated` | the date in the list | `2026-12-10` |
+| `created` / `updated` | the dates in the list | `2026-12-10` |
 
 - [x] Wikilinks such as [[Getting started with kura]] work
 - [x] Footnotes work[^1]

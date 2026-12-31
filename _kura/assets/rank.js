@@ -10,9 +10,11 @@
 // With the semantic plugin (src/semantic.ts), search() also gets how close each section is to the query in meaning.
 // It then ranks by both, and lists pages that are close in meaning without having every word.
 
-const FILTERS = ["tag", "type", "in", "after", "before", "sort"];
-/** The orders sort: takes. The first is the default; date is newest first. */
-export const SORTS = ["relevance", "date", "date-asc", "title"];
+/** The filters that take a date → their key in the query. after: and before: go by the day a page was written. */
+const DATES = { after: "after", before: "before", "updated-after": "updatedAfter", "updated-before": "updatedBefore" };
+const FILTERS = ["tag", "type", "in", ...Object.keys(DATES), "sort"];
+/** The orders sort: takes. The first is the default; created and updated are newest first. */
+export const SORTS = ["relevance", "created", "created-asc", "updated", "updated-asc", "title"];
 const TOKEN = new RegExp(`(-?)(?:(${FILTERS.join("|")}):)?(?:"([^"]*)"?|(\\S+))`, "gu");
 const DATE = /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/;
 /** Numbers and identifiers (ABC-123, cache_dir, useHook): only a page that has them as written can be meant. */
@@ -40,6 +42,8 @@ export function parseQuery(q) {
     notWithin: [],
     after: "",
     before: "",
+    updatedAfter: "",
+    updatedBefore: "",
     sort: SORTS[0],
   };
   const written = [];
@@ -49,12 +53,13 @@ export function parseQuery(q) {
     const value = normalize(raw);
     if (!value || value === "-") continue;
     const neg = minus === "-";
-    if (filter === "after" || filter === "before") {
+    if (filter in DATES) {
       if (!DATE.test(value)) throw new QueryError(`${filter}: wants a date like 2026-12-01, not ${value}`);
-      query[filter] = value;
+      query[DATES[filter]] = value;
     } else if (filter === "sort") {
-      if (!SORTS.includes(value)) throw new QueryError(`sort: wants one of ${SORTS.join(", ")}, not ${value}`);
-      query.sort = value; // the last one counts
+      const sort = value.replace(/^date(?=$|-asc$)/, "created"); // its name before created and updated were told apart
+      if (!SORTS.includes(sort)) throw new QueryError(`sort: wants one of ${SORTS.join(", ")}, not ${value}`);
+      query.sort = sort; // the last one counts
     } else if (filter === "tag") {
       (neg ? query.notTags : query.tags).push(value.replace(/^#/, ""));
     } else if (filter === "type") {
@@ -84,7 +89,7 @@ export function isEmpty(q) {
     q.notTypes,
     q.within,
     q.notWithin,
-    [q.after, q.before].filter(Boolean),
+    [q.after, q.before, q.updatedAfter, q.updatedBefore].filter(Boolean),
   ].some((list) => list.length);
 }
 
@@ -112,8 +117,10 @@ function keep(page, q) {
     !q.notTypes.includes(type) &&
     (!q.within.length || q.within.some((w) => within(where, w))) &&
     !q.notWithin.some((w) => within(where, w)) &&
-    (!q.after || page.date >= q.after) &&
-    (!q.before || page.date < q.before)
+    (!q.after || page.created >= q.after) &&
+    (!q.before || page.created < q.before) &&
+    (!q.updatedAfter || page.updated >= q.updatedAfter) &&
+    (!q.updatedBefore || page.updated < q.updatedBefore)
   );
 }
 
@@ -226,12 +233,16 @@ function snippet(body, term) {
 }
 
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-const newest = (a, b) => byText(b.page.date, a.page.date) || b.page.mtime - a.page.mtime;
+const newestBy = (day) => (a, b) => byText(b.page[day], a.page[day]) || b.page.mtime - a.page.mtime;
+const newest = newestBy("created");
+const latest = newestBy("updated");
 const titles = new Intl.Collator(undefined, { numeric: true });
 /** The orders of pages. Each ends with the path, so the sections of one page stay together. */
 const PAGE_ORDERS = {
-  date: (a, b) => newest(a, b) || byText(a.page.path, b.page.path),
-  "date-asc": (a, b) => newest(b, a) || byText(a.page.path, b.page.path),
+  created: (a, b) => newest(a, b) || byText(a.page.path, b.page.path),
+  "created-asc": (a, b) => newest(b, a) || byText(a.page.path, b.page.path),
+  updated: (a, b) => latest(a, b) || byText(a.page.path, b.page.path),
+  "updated-asc": (a, b) => latest(b, a) || byText(a.page.path, b.page.path),
   title: (a, b) => titles.compare(a.page.title, b.page.title) || newest(a, b) || byText(a.page.path, b.page.path),
 };
 
